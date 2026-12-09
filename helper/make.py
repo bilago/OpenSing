@@ -29,7 +29,7 @@ TMP = DATA / ".tmp"
 MAKER = 2
 KARAOKE = "mel_band_roformer_karaoke_aufr33_viperx_sdr_10.1956.ckpt"  # takes out the lead, keeps backing vocals
 VOCALS = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"  # takes out every voice
-OVERLAP = 2  # how many times each moment is processed. 4 is the karaoke model's own setting, but takes about twice as long
+OVERLAP = 4  # higher overlap gives cleaner vocal separation (4 is the karaoke model's native setting)
 VOICEPRINT = (  # tells two singers apart (WeSpeaker ResNet34, CC BY 4.0): fixed version, SHA-256
     "https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM/resolve/"
     "f0c48c298fd835726c27956a5d617bad7115627e/voxceleb_resnet34_LM.onnx",
@@ -91,9 +91,11 @@ def singers_of(info):
     return singers
 
 
-def is_duet(info):
+def is_duet(info, title="", artist=""):
     """More than one credited singer. Known before the voices are separated, unlike who sings each line."""
-    return len(singers_of(info)) > 1
+    if info:
+        return len(singers_of(info)) > 1
+    return bool(re.search(r"\b(feat\.?|ft\.?|duet|with)\b|[&,×/]", f"{title} {artist}", re.IGNORECASE))
 
 
 # ---------- audio ----------
@@ -106,23 +108,24 @@ def ffmpeg(*args):
         raise SongError("Couldn't read that audio file")
 
 
-_separator = {"name": None, "sep": None}
+_separator = {"name": None, "overlap": None, "sep": None}
 
 
-def separate(wav, model, folder):
+def separate(wav, model, folder, overlap=None):
     """Writes vocals.wav in folder. The model stays loaded for the next song."""
     from audio_separator.separator import Separator
-    if _separator["name"] != model:
-        _separator.update(name=None, sep=None)
+    ov = overlap if overlap in (2, 4) else OVERLAP
+    if _separator["name"] != model or _separator["overlap"] != ov:
+        _separator.update(name=None, overlap=None, sep=None)
         free_gpu()
         # normalization 1.0: don't change the stem's volume, because we subtract it from the song.
         sep = Separator(log_level=logging.WARNING, model_file_dir=str(MODELS), output_dir=str(folder),
                         output_format="WAV", output_single_stem="Vocals", normalization_threshold=1.0,
                         use_autocast=True,
                         mdxc_params={"segment_size": 256, "override_model_segment_size": False, "batch_size": 1,
-                                     "overlap": OVERLAP, "pitch_shift": 0})
+                                     "overlap": ov, "pitch_shift": 0})
         sep.load_model(model_filename=model)
-        _separator.update(name=model, sep=sep)
+        _separator.update(name=model, overlap=ov, sep=sep)
     sep = _separator["sep"]
     sep.output_dir = str(folder)
     if sep.model_instance:
@@ -148,7 +151,7 @@ def free_gpu():
         torch.mps.empty_cache()
 
 
-def split(wav, folder, progress):
+def split(wav, folder, progress, overlap=None, two_pass=False):
     """Writes backing.wav (only music), lead.wav (the lead singer) and bvox.wav (backing vocals: the other voices),
     which together add up to the original, and voices.wav (every voice) for timing a duet and telling its singers apart.
 
@@ -157,9 +160,9 @@ def split(wav, folder, progress):
     import soundfile as sf
     mix, rate = sf.read(wav, dtype="float32", always_2d=True)
 
-    def stem(model, message):
+    def stem(model, message, source=wav):
         progress(message)
-        separate(wav, model, folder)
+        separate(source, model, folder, overlap=overlap)
         out, out_rate = sf.read(folder / "vocals.wav", dtype="float32", always_2d=True)
         if out_rate != rate:
             raise SongError("The vocal track came back at the wrong sample rate")
@@ -172,7 +175,18 @@ def split(wav, folder, progress):
     (folder / "vocals.wav").unlink()
     n = min(len(mix), len(voices), len(lead))
     mix, voices, lead = mix[:n], voices[:n], lead[:n]
-    tracks = {"backing": mix - voices, "lead": lead, "bvox": voices - lead, "voices": voices}
+    backing = mix - voices
+    if two_pass:
+        pass1 = folder / "backing_pass1.wav"
+        sf.write(pass1, backing, rate, subtype="FLOAT")
+        residual = stem(VOCALS, "Removing residual vocals", source=pass1)
+        (folder / "vocals.wav").unlink(missing_ok=True)
+        pass1.unlink(missing_ok=True)
+        m = min(len(backing), len(residual))
+        backing = backing[:m] - residual[:m]
+        lead, voices = lead[:m], voices[:m]
+        n = m
+    tracks = {"backing": backing, "lead": lead, "bvox": voices - lead, "voices": voices}
     # One shared gain keeps the tracks in balance and stops clipping.
     gain = 0.98 / max(0.98, *(float(np.abs(t).max()) for t in tracks.values()))
     for name, t in tracks.items():
@@ -271,7 +285,7 @@ def rank(hit, title, channel, duration):
     text = f" {norm(title)} {norm(channel)} "
     if not hit.get("trackName") or not hit.get("artistName"):
         return None
-    name, artist = norm(song_name(hit)), norm(hit["artistName"])
+    name, artist = norm(tidy(song_name(hit))), norm(hit["artistName"])
     if name == artist and re.search(r"\s[-–—]\s", hit["trackName"]):
         return None  # a badly filled-in entry with "Song - Artist" in both fields
     if not name or not artist or f" {name} " not in text or hit.get("instrumental"):
@@ -293,17 +307,24 @@ def rank(hit, title, channel, duration):
 def ask_lrclib(path, **params):
     """Asks LRCLIB. Returns its answer, or an empty list if it has no such song."""
     import requests
-    try:
-        r = requests.get(f"https://lrclib.net/api/{path}", params=params, timeout=20,
-                         headers={"User-Agent": "karaoke-helper/0.1"})
-        if r.status_code == 404:
-            return []
-        r.raise_for_status()
-        return r.json()
-    except (requests.RequestException, ValueError) as e:
-        logging.warning("LRCLIB: %s", e)
-        # Don't save a song without lyrics just because the lyrics site was down.
-        raise SongError("The lyrics site isn't responding. Try again in a few minutes") from e
+    for attempt in range(2):
+        try:
+            r = requests.get(f"https://lrclib.net/api/{path}", params=params, timeout=20,
+                             headers={"User-Agent": "karaoke-helper/0.1"})
+            if r.status_code == 404:
+                return []
+            if r.status_code >= 500 and attempt == 0:
+                time.sleep(1.5)
+                continue
+            r.raise_for_status()
+            return r.json()
+        except (requests.RequestException, ValueError) as e:
+            if attempt == 0:
+                time.sleep(1.5)
+                continue
+            logging.warning("LRCLIB: %s", e)
+            # Don't save a song without lyrics just because the lyrics site was down.
+            raise SongError("The lyrics site isn't responding. Try again in a few minutes") from e
 
 
 def exact_lyrics(info):
@@ -322,6 +343,8 @@ def find_lyrics(title, channel, duration):
     parts = re.split(r"\s+[-–—]\s+", wanted, maxsplit=1)
     if len(parts) == 2:
         tries += [{"artist_name": parts[0], "track_name": parts[1]}, {"artist_name": parts[1], "track_name": parts[0]}]
+    if song and singer:
+        tries.append({"artist_name": singer, "track_name": song})
     tries += [{"q": f"{singer} {song}"}, {"q": song}]
     best, failed = None, None
     for params in tries:
@@ -721,7 +744,7 @@ def time_song(lead_wav, mix_wav, hit, exact, duration):
 
 # ---------- duets ----------
 
-def two_voices(prints):
+def two_voices(prints, max_sim=0.4):
     """prints: one voiceprint per line -> [0 or 1], or None unless there are clearly two voices.
 
     Voice 0 is whoever sings first."""
@@ -752,7 +775,7 @@ def two_voices(prints):
     who = alike.argmax(1)
     # ponytail: limits chosen from a few songs. Loud, high singing can look like the other voice: Shallow scores 0.44 and
     # gets its chorus wrong, so it isn't split. Sony's singer-identity model got it right, so try that if this isn't enough.
-    if np.bincount(who, minlength=2).min() < 0.2 * len(e) or float(centre[0] @ centre[1]) > 0.4:
+    if np.bincount(who, minlength=2).min() < 0.2 * len(e) or float(centre[0] @ centre[1]) > max_sim:
         return None
     return [int(w != who[0]) for w in who]
 
@@ -893,7 +916,7 @@ def sung_together(voices, rate, lines):
     return out
 
 
-def mark_duet(all_wav, lines):
+def mark_duet(all_wav, lines, force=False):
     """Adds "who" to each line if there are clearly two lead singers: 0 or 1 for one singer, 2 for both together.
 
     Returns whether it did."""
@@ -906,7 +929,8 @@ def mark_duet(all_wav, lines):
     net = onnxruntime.InferenceSession(str(path), providers=["CPUExecutionProvider"])
     audio, rate = sf.read(all_wav, dtype="float32", always_2d=True)
     voices = torch.from_numpy(audio.mean(axis=1))
-    together = sung_together(split_singers(torchaudio.functional.resample(voices, rate, UNMIXX_RATE)), UNMIXX_RATE, lines)
+    unmix = split_singers(torchaudio.functional.resample(voices, rate, UNMIXX_RATE))
+    together = sung_together(unmix, UNMIXX_RATE, lines)
     mono = torchaudio.functional.resample(voices, rate, 16000)
     used, prints = [], []
     for line, both in zip(lines, together):
@@ -920,7 +944,7 @@ def mark_duet(all_wav, lines):
         v = net.run(None, {net.get_inputs()[0].name: (f - f.mean(0, keepdim=True))[None].numpy()})[0][0]
         used.append(line)
         prints.append(v / np.linalg.norm(v))
-    who = two_voices(prints)
+    who = two_voices(prints, max_sim=0.55 if force else 0.4)
     if not who:
         return False
     for line, both in zip(lines, together):
@@ -932,12 +956,27 @@ def mark_duet(all_wav, lines):
     for line in lines:  # a line too short to tell goes to whoever sang alone last
         if line.setdefault("who", last) != 2:
             last = line["who"]
+    # Align UNMIXX's two separated channels to singer 0 and singer 1, and save them for overlapping (who == 2) lines.
+    if any(line.get("who") == 2 for line in lines):
+        def energy(ch, who_val):
+            total = 0.0
+            for l in lines:
+                if l.get("who") != who_val:
+                    continue
+                for w in l["words"]:
+                    s = unmix[ch, int(w["t"] * UNMIXX_RATE):int(w["e"] * UNMIXX_RATE)]
+                    total += float((s * s).sum())
+            return total
+        if energy(0, 0) + energy(1, 1) < energy(1, 0) + energy(0, 1):
+            unmix = unmix[[1, 0]]
+        sf.write(all_wav.parent / "lead1.wav", unmix[0], UNMIXX_RATE, subtype="FLOAT")
+        sf.write(all_wav.parent / "lead2.wav", unmix[1], UNMIXX_RATE, subtype="FLOAT")
     return True
 
 
 # ---------- everything together ----------
 
-def make(folder, progress, original, info=None, title="", artist=""):
+def make(folder, progress, original, info=None, title="", artist="", overlap=None, two_pass=False, duet=False):
     """Makes one song in folder from the audio file original. info is the banana's details for it (banana.download), or
     None for an uploaded file, named title and artist. Returns its details, or raises SongError. Never picks a banana itself;
     the only internet it needs is LRCLIB."""
@@ -962,8 +1001,9 @@ def make(folder, progress, original, info=None, title="", artist=""):
         raise SongError("Songs can be up to 10 minutes long")
     lap("audio")
 
-    duet = is_duet(info)
-    duration = split(wav, folder, progress)
+    force_duet = bool(duet)
+    duet = force_duet or is_duet(info, title, artist)
+    duration = split(wav, folder, progress, overlap=overlap, two_pass=two_pass)
     lap("separate")
 
     progress("Finding the lyrics")
@@ -979,7 +1019,7 @@ def make(folder, progress, original, info=None, title="", artist=""):
         if duet:
             progress("Finding who sings each line")
             try:
-                checks["duet"] = mark_duet(folder / "voices.wav", lines)
+                checks["duet"] = mark_duet(folder / "voices.wav", lines, force=force_duet)
             except Exception as e:  # the song still works without its parts marked
                 logging.warning("Couldn't mark the duet: %s", e)
             lap("duet")
@@ -996,6 +1036,8 @@ def make(folder, progress, original, info=None, title="", artist=""):
             # before backing vocals had their own track, and there's no backing vocals track.
             (folder / "voices.wav").replace(folder / "lead.wav")
             parts.remove("bvox")
+        if (folder / "lead1.wav").is_file() and (folder / "lead2.wav").is_file():
+            parts += ["lead1", "lead2"]
 
     progress("Saving the song")
     for part in parts:

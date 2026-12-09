@@ -20,6 +20,7 @@
     "electron-builder": "^26.18.0"
   },
   "dependencies": {
+    "rubberband-wasm": "^3.3.0",
     "wrangler": "^4.169.1"
   },
   "description": "Karaoke parties from your own music",
@@ -68,7 +69,9 @@
       "category": "public.app-category.music",
       "identity": "-",
       "hardenedRuntime": false,
-      "extendInfo": { "NSMicrophoneUsageDescription": "OpenSing plays your microphones with the song when you turn them on in the Sound tab." }
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "OpenSing plays your microphones with the song when you turn them on in the Sound tab."
+      }
     },
     "dmg": {
       "artifactName": "OpenSing-${version}-mac.dmg"

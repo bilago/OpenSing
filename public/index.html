@@ -89,7 +89,14 @@
   li b { font: 750 1.15rem/1.2 var(--display); }
   li span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* some songs credit a whole cast */
   li small { font-size: .9rem; }
-  #songs li:not(.note), #results li, #files li { padding: 14px 4px 14px 0; border-top: 2px solid color-mix(in srgb, var(--pale) 28%, transparent); }
+  #songs li:not(.note), #results li, #files li, #historyList li:not(.note) { padding: 14px 4px 14px 0; border-top: 2px solid color-mix(in srgb, var(--pale) 28%, transparent); }
+  .key-row { display: inline-flex; align-items: center; gap: 12px; }
+  .key-row button { min-width: 56px; min-height: 52px; padding: 0; font-size: 1.5rem; font-weight: 700; touch-action: manipulation; flex: 0 0 auto; }
+  .key-val { width: 5.5ch; min-width: 5.5ch; text-align: center; font-weight: 700; font-size: 1.25rem; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+  .key-acts { display: inline-flex; align-items: center; gap: 6px; }
+  .key-acts button { min-width: 48px; min-height: 44px; touch-action: manipulation; }
+  .key-hint { font-size: .9rem; opacity: .85; }
+  li .tag { display: inline-block; padding: 1px 7px; margin-right: 6px; border-radius: 999px; font-size: .78em; font-weight: 700; letter-spacing: .02em; vertical-align: middle; background: rgb(0 0 0 / .18); border: 1.5px solid currentColor; }
   .note { display: block; }
 
   /* Full colour blocks, like Warm up on the TV. Your own songs have a border and a shadow. */
@@ -164,7 +171,7 @@
     <section id="viewAdd">
       <p id="closed" hidden>The host isn’t taking requests right now. You can still look through the songs.</p>
       <form id="search">
-        <input id="q" type="search" maxlength="120" autocomplete="off" enterkeyhint="search" aria-label="Song or artist" placeholder="Song or artist">
+        <input id="q" type="search" maxlength="120" autocomplete="off" enterkeyhint="search" aria-label="Song, artist, or YouTube link" placeholder="Song, artist, or YouTube link">
       </form>
       <section><h2 id="songsTitle">Ready to sing</h2><div id="chips" role="group" aria-label="Song lists" hidden></div><ul id="songs"></ul></section>
       <section id="folder" hidden><h2>In the host’s music folder</h2><p>A new song takes a few minutes to make, and keeps its place in the queue.</p><ul id="files"></ul></section>
@@ -173,11 +180,13 @@
     </section>
 
     <section id="viewQueue" hidden><ul id="queue"></ul></section>
+    <section id="viewHistory" hidden><h2>Your song history</h2><p class="key-hint">Songs you’ve sung and the key you last used.</p><ul id="historyList"></ul></section>
     <section id="viewMore" hidden></section>
 
     <nav aria-label="View">
       <button type="button" id="tabAdd" aria-pressed="true">Add a song</button>
       <button type="button" id="tabQueue" aria-pressed="false">Queue</button>
+      <button type="button" id="tabHistory" aria-pressed="false">History</button>
       <button type="button" id="tabMore" aria-pressed="false" hidden>More</button>
     </nav>
   </div>
@@ -191,6 +200,24 @@
       <input id="askName" name="who" maxlength="24" autocomplete="off" required pattern=".*\S.*" title="Enter a name">
     </div>
     <fieldset class="colours"><legend>Colour on the TV</legend></fieldset>
+    <div>
+      <label class="check" style="display:flex;align-items:center;gap:10px;font-weight:600;cursor:pointer">
+        <input type="checkbox" id="askDuet" style="width:24px;height:24px"> Singing as a duet
+      </label>
+      <div id="askPartnerBox" hidden style="display:grid;gap:6px">
+        <label for="askPartner">Other singer’s name</label>
+        <input id="askPartner" name="partner" maxlength="24" autocomplete="off" placeholder="Partner’s name">
+      </div>
+    </div>
+    <div>
+      <label for="askKey">Key adjustment <span id="askKeyHint" class="key-hint"></span></label>
+      <div class="key-row">
+        <button type="button" class="plain" id="keyDown" aria-label="Lower key by 1 semitone">−</button>
+        <span id="askKeyVal" class="key-val">0</span>
+        <button type="button" class="plain" id="keyUp" aria-label="Raise key by 1 semitone">+</button>
+        <input type="hidden" id="askKey" name="key" value="0">
+      </div>
+    </div>
     <div id="askMore"></div><!-- more to fill in, from the host's add-ons -->
     <div class="acts">
       <button type="button" class="plain big cancel" id="askCancel">Cancel</button>
@@ -212,13 +239,20 @@ const fromQr = new URLSearchParams(location.hash.slice(1)).get('code');
 if (fromQr) { store.set('code', codeOf(fromQr)); history.replaceState(null, '', location.pathname); }
 
 let letIn = false; // has the server let this connection in yet
-let party, name = store.get('name') || '', state = { queue: [], pending: [], current: null, helper: false }, searching, sayTimer, asked = '';
+let party, name = store.get('name') || '', state = { queue: [], pending: [], current: null, helper: false }, searching, sayTimer, asked = '', pendingAdd = null;
+let myHistory = [], lastKeys = {};
+const YT_URL = /(?:https?:\/\/)?(?:(?:www|m|music)\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/i;
+const fmtKey = (k) => (k > 0 ? `+${k}` : String(k || 0));
 // Guests who joined before they could choose a colour keep the one the party gave them.
 let colour = /^[0-5]$/.test(store.get('colour')) ? Number(store.get('colour')) : null;
 
 // Messages go inside the window when it's open, because it covers the page.
 const place = () => ($('ask').open ? $('ask') : document.body).append($('status'));
-$('ask').onclose = place;
+$('ask').onclose = () => {
+  pendingAdd = null;
+  $('askGo').disabled = false;
+  place();
+};
 function say(text, keep) {
   place();
   $('status').textContent = text;
@@ -287,12 +321,35 @@ function enter() {
   });
 }
 
+function setAskKey(k) {
+  const clamped = Math.max(-12, Math.min(12, Math.round((Number(k) || 0) * 2) / 2));
+  $('askKey').value = String(clamped);
+  $('askKeyVal').textContent = fmtKey(clamped);
+  $('keyDown').disabled = clamped <= -12;
+  $('keyUp').disabled = clamped >= 12;
+}
+$('keyDown').onclick = () => setAskKey(Number($('askKey').value) - 0.5);
+$('keyUp').onclick = () => setAskKey(Number($('askKey').value) + 0.5);
+
+$('askDuet').onchange = () => {
+  const on = $('askDuet').checked;
+  $('askPartnerBox').hidden = !on;
+  $('askPartner').required = on;
+  if (!on) $('askPartner').value = '';
+};
+
 /* ---- adding a song ---- */
-function ask(song) {
+function ask(song, initialKey = null) {
   if (state.requests === 'closed') return say('The host isn’t taking requests right now.');
   $('askTitle').textContent = song.title;
   $('askArtist').textContent = song.artist;
   fill($('askForm'), $('ask'), colour ?? 0);
+  $('askDuet').checked = false;
+  $('askDuet').onchange();
+  const remembered = lastKeys[song.id];
+  const startKey = initialKey ?? remembered ?? 0;
+  setAskKey(startKey);
+  $('askKeyHint').textContent = remembered !== undefined ? `(last sung: ${fmtKey(remembered)})` : '';
   // What the host's add-ons ask for with a request (a note, a dedication), drawn here like the rest of the form.
   $('askMore').replaceChildren(...(state.requestFields ?? []).map((f) => {
     const box = f.kind === 'choice' ? document.createElement('select') : Object.assign(document.createElement('input'), { maxLength: 200, placeholder: f.placeholder, autocomplete: 'off' });
@@ -305,19 +362,37 @@ function ask(song) {
   }));
   $('askForm').onsubmit = (e) => {
     e.preventDefault();
-    const { who, colour } = $('askForm').elements;
+    const { who, colour, key } = $('askForm').elements;
     const notes = Object.fromEntries([...$('askMore').querySelectorAll('[data-note]')].map((b) => [b.dataset.note, b.value]));
-    if (!party.send({ type: 'add', id: song.id, title: song.title, artist: song.artist, name: who.value.trim(), colour: Number(colour.value), notes })) return offline();
-    $('ask').close();
+    const payload = { type: 'add', id: song.id, title: song.title, artist: song.artist, ext: song.ext, name: who.value.trim(), colour: Number(colour.value), key: Number(key.value), duet: $('askDuet').checked, partner: $('askPartner').value.trim(), notes };
+    if (party?.send(payload)) {
+      pendingAdd = null;
+      $('ask').close();
+      return;
+    }
+    pendingAdd = payload;
+    $('askGo').disabled = true;
+    $('askGo').textContent = 'Reconnecting…';
+    say('Reconnecting… your song will be added automatically.', true);
+    party?.reconnect?.();
   };
   $('ask').showModal();
 }
 $('askCancel').onclick = () => $('ask').close();
 $('askName').onfocus = () => $('askName').select(); // typing replaces the name
 
+function appendTags(sm, tag) {
+  if (!tag) return;
+  for (const p of String(tag).match(/\[[^\]]+\]/g) || [String(tag)]) {
+    sm.append(el('span', p.replace(/^\[|\]$/g, '').replace(/-/g, ' '), 'tag'));
+  }
+}
+
 function row(song, detail, label) {
-  const li = el('li'), text = el('div');
-  text.append(el('b', song.title), el('span', song.artist), el('small', detail));
+  const li = el('li'), text = el('div'), sm = el('small');
+  appendTags(sm, song.tag);
+  sm.append(detail);
+  text.append(el('b', song.title), el('span', song.artist), sm);
   li.append(text, button(label, () => ask(song), `${label}: ${song.title}`));
   return li;
 }
@@ -325,6 +400,11 @@ function row(song, detail, label) {
 const saved = songList({
   input: $('q'), chips: $('chips'), list: $('songs'), failed: (text) => say(text, true),
   auth: () => ({ 'X-Session-Code': store.get('code') || '' }),
+  filters: [
+    { id: 'yt', name: 'YouTube', test: (s) => /\[YT/i.test(s.tag || '') },
+    { id: 'cdg', name: 'CDG', test: (s) => /\[CDG\]/i.test(s.tag || '') },
+    { id: 'duet', name: 'Duet', test: (s) => /\[Duet\]/i.test(s.tag || '') },
+  ],
   row: (s) => row(s, `${mins(s.duration)}${s.lyrics === 'none' ? ', no lyrics' : ''}`, 'Add'),
 });
 
@@ -332,7 +412,8 @@ function endSearch() {
   clearTimeout(searching);
   searching = null;
   $('go').disabled = false;
-  $('go').textContent = 'Search externally';
+  const q = $('q').value.trim();
+  $('go').textContent = YT_URL.test(q) ? 'Look up YouTube link' : 'Search externally';
 }
 
 function type() { // the search has changed, so the external results no longer match it
@@ -342,7 +423,8 @@ function type() { // the search has changed, so the external results no longer m
   $('found').hidden = true;
   $('results').replaceChildren();
   $('songsTitle').textContent = q ? 'In the database' : 'Ready to sing';
-  $('go').hidden = q.length < 2 || !state?.external; // searching elsewhere is the host's secret
+  const isYt = YT_URL.test(q);
+  $('go').hidden = q.length < 2 || (!isYt && !state?.external); // YouTube links always work; general search is the host's secret
   // The host's music folder, searched as they type.
   clearTimeout(filesTimer);
   if (q.length < 2 || !state?.folder) return showFiles(null);
@@ -372,6 +454,14 @@ function receive(m) {
     if (moreGels(m.gels)) colourBoxes();
     if (!letIn) { letIn = true; saved.load(); }
     state = m;
+    if (pendingAdd && party?.send(pendingAdd)) {
+      pendingAdd = null;
+      $('askGo').disabled = false;
+      $('ask').close();
+    }
+    const brand = m.brand || 'OpenSing';
+    document.querySelector('header h1').textContent = brand;
+    document.title = brand;
     if (colour === null) {
       colour = m.colour;
       if ($('join').hidden) paint(document.documentElement, colour);
@@ -395,6 +485,11 @@ function receive(m) {
     saved.setLists(m.lists);
   }
   else if (m.type === 'catalogue') saved.load();
+  else if (m.type === 'myHistory') {
+    myHistory = Array.isArray(m.items) ? m.items : [];
+    lastKeys = m.lastKeys && typeof m.lastKeys === 'object' ? m.lastKeys : {};
+    showHistory();
+  }
   else if (m.type === 'added') {
     const who = m.name === name ? '' : ` for ${m.name}`;
     say(m.ask ? `Asked the host for ${m.title}${who}.` : `${m.title} is in the queue${who}.`);
@@ -436,10 +531,23 @@ function show() {
   const entry = (q, detail) => {
     const li = el('li', null, `${q.mine ? 'mine' : ''} ${q === current ? 'now' : ''}`), text = el('div');
     li.style.setProperty('--c', GELS[q.colour].c);
-    text.append(el('b', q.singer), el('span', q.title), el('small', [detail, ...(q.labels ?? [])].filter(Boolean).join(' · ')));
+    const keyText = q.key ? `Key ${fmtKey(q.key)}` : '';
+    const sm = el('small');
+    appendTags(sm, q.tag);
+    sm.append([detail, keyText, ...(q.labels ?? [])].filter(Boolean).join(' · '));
+    text.append(el('b', q.singer), el('span', q.title), sm);
     li.append(text);
     // A button from each of the host's add-ons that wants one on the songs still waiting: a vote, say.
     if (queue.includes(q)) for (const b of state.queueButtons ?? []) li.append(button(b.label, () => { if (!party.send({ type: 'queueButton', addon: b.id, qid: q.qid })) offline(); }, `${b.label}: ${q.singer}, ${q.title}`));
+    if (q.mine) {
+      const kWrap = el('div', null, 'key-acts');
+      const kDown = button('−', () => { if (!party.send({ type: 'setKey', qid: q.qid, key: (q.key ?? 0) - 0.5 })) offline(); }, `Lower key for ${q.title}`);
+      const kUp = button('+', () => { if (!party.send({ type: 'setKey', qid: q.qid, key: (q.key ?? 0) + 0.5 })) offline(); }, `Raise key for ${q.title}`);
+      kDown.disabled = (q.key ?? 0) <= -12;
+      kUp.disabled = (q.key ?? 0) >= 12;
+      kWrap.append(kDown, kUp);
+      li.append(kWrap);
+    }
     if (q.mine && q !== current) li.append(button('Remove', () => { if (!party.send({ type: 'remove', qid: q.qid })) offline(); }, `Remove ${q.title}`));
     return li;
   };
@@ -494,27 +602,49 @@ function showExtras() {
   }));
 }
 
+function showHistory() {
+  $('tabHistory').textContent = myHistory.length ? `History (${myHistory.length})` : 'History';
+  $('historyList').replaceChildren(...(myHistory.length
+    ? myHistory.map((h) => {
+        const li = el('li'), text = el('div');
+        const keyInfo = `Key ${fmtKey(h.key)}`;
+        const when = h.sung_at ? String(h.sung_at).slice(0, 16).replace('T', ' ') : '';
+        const sm = el('small');
+        appendTags(sm, h.tag);
+        sm.append([keyInfo, when].filter(Boolean).join(' · '));
+        text.append(el('b', h.title), el('span', h.artist || 'Unknown artist'), sm);
+        li.append(text, button('Sing again', () => ask({ id: h.song, title: h.title, artist: h.artist }, h.key), `Sing ${h.title} again in key ${fmtKey(h.key)}`));
+        return li;
+      })
+    : [el('li', 'No songs sung yet under this name.', 'note')]));
+}
+
 function tab(which) {
   $('viewAdd').hidden = which !== 'add';
   $('viewQueue').hidden = which !== 'queue';
+  $('viewHistory').hidden = which !== 'history';
   $('viewMore').hidden = which !== 'more';
   $('tabAdd').setAttribute('aria-pressed', which === 'add');
   $('tabQueue').setAttribute('aria-pressed', which === 'queue');
+  $('tabHistory').setAttribute('aria-pressed', which === 'history');
   $('tabMore').setAttribute('aria-pressed', which === 'more');
+  if (which === 'history') party?.send({ type: 'myHistory' });
   scrollTo(0, 0);
 }
 
 $('tabAdd').onclick = () => tab('add');
 $('tabQueue').onclick = () => tab('queue');
+$('tabHistory').onclick = () => tab('history');
 $('tabMore').onclick = () => tab('more');
 $('search').onsubmit = (e) => {
   e.preventDefault();
   const q = $('q').value.trim();
-  if (q.length < 2) return say('Type a song or artist first.');
-  if (!state?.external) return;
+  if (q.length < 2) return say('Type a song, artist, or YouTube link first.');
+  const isYt = YT_URL.test(q);
+  if (!isYt && !state?.external) return;
   if (!party.send({ type: 'search', q })) return offline();
   asked = q;
-  say('Looking for official audio. This takes about 10 seconds.', true);
+  say(isYt ? 'Looking up YouTube link…' : 'Looking for official audio. This takes about 10 seconds.', true);
   $('found').hidden = true;
   $('go').disabled = true;
   $('go').textContent = 'Searching…';

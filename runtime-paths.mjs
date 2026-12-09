@@ -18,6 +18,10 @@ export const python = path.join(installed ? path.join(data, 'python') : path.joi
   win ? 'Scripts/python.exe' : 'bin/python');
 if (installed) {
   process.env.OPENSING_DATA = data;
+  // Nothing is written inside the app once it is installed: a signed Mac app must stay as it was signed. Python's
+  // compiled files go with the data, and the server doesn't fetch and save Cloudflare's location details.
+  process.env.PYTHONPYCACHEPREFIX = path.join(data, 'helper/.tmp/pycache');
+  process.env.CLOUDFLARE_CF_FETCH_ENABLED = 'false';
   process.env.PATH = [path.join(bundled, 'node', win ? '' : 'bin'), path.join(bundled, 'ffmpeg'), path.dirname(python),
     process.env.PATH].join(path.delimiter);
 }

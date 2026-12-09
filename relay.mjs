@@ -20,11 +20,12 @@ function headers(req, as) {
   return out;
 }
 
-export function relay({ host, port, inner, as }) {
+export function relay({ host, port, inner, as, bgPort }) {
   const server = http.createServer((req, res) => {
     // Through the door for add-ons' ways in there are only guests, so the host's pages aren't even served.
     if (as && /^\/(admin|tv|cast)(\.html)?([/?#]|$)/i.test(req.url)) { res.writeHead(404); return res.end('Not found'); }
-    const up = http.request({ host: '127.0.0.1', port: inner, method: req.method, path: req.url, headers: headers(req, as) }, (r) => {
+    const targetPort = !as && bgPort && req.url?.startsWith('/api/bg/') ? bgPort : inner;
+    const up = http.request({ host: '127.0.0.1', port: targetPort, method: req.method, path: req.url, headers: headers(req, as) }, (r) => {
       res.writeHead(r.statusCode, r.rawHeaders);
       r.pipe(res);
     });

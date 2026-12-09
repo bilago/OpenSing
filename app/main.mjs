@@ -219,9 +219,11 @@ function run() {
       ipcMain.on('answer', answer);
       call('ask', title, text, yes, no);
     });
+    // Windows PowerShell cannot load PowerShell 7's modules; strip inherited PSModulePath so it uses its own.
     const powershell = (command) => new Promise((done) => {
       let out = '';
-      const p = spawn('powershell', ['-NoProfile', '-Command', command], { windowsHide: true });
+      const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toLowerCase() !== 'psmodulepath'));
+      const p = spawn('powershell', ['-NoProfile', '-Command', command], { windowsHide: true, env });
       p.stdout.on('data', (d) => { out += d; });
       p.on('exit', () => done(out)).on('error', () => done(out));
     });

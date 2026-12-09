@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { networkInterfaces } from 'node:os';
 import path from 'node:path';
 import { relay } from './relay.mjs';
-import { data, python } from './runtime-paths.mjs';
+import { data, installed, python } from './runtime-paths.mjs';
 
 const root = import.meta.dirname;
 const lan = !process.argv.includes('--local');
@@ -19,9 +19,24 @@ const INNER = PORT + 10000;
 // only listens on this computer: the add-on connects its own way in to it. Whoever comes through is a guest from
 // outside, never this computer, so the host's controls can't be reached that way.
 const DOOR = PORT + 10001;
+const BG_PORT = PORT + 10002;
 const wrangler = path.join(root, 'node_modules/wrangler/bin/wrangler.js');
 const tmp = path.join(data, 'helper/.tmp');
-const state = ['--persist-to', path.join(data, '.wrangler/state')]; // the songs and the party
+// Wrangler keeps its scratch files (.wrangler/tmp) beside its configuration. Installed, it gets a copy of the
+// configuration in the data folder, pointing back here, so nothing is written inside the app (runtime-paths.mjs).
+function config() {
+  if (!installed) return [];
+  const c = JSON.parse(readFileSync(path.join(root, 'wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, ''));
+  delete c.$schema;
+  c.main = path.join(root, c.main);
+  c.assets.directory = path.join(root, c.assets.directory);
+  for (const d of c.d1_databases) d.migrations_dir = path.join(root, d.migrations_dir);
+  const file = path.join(data, 'wrangler.json');
+  mkdirSync(data, { recursive: true });
+  writeFileSync(file, JSON.stringify(c, null, 2));
+  return ['--config', file];
+}
+const state = [...config(), '--persist-to', path.join(data, '.wrangler/state')]; // the songs and the party
 
 if (!existsSync(wrangler) || !existsSync(python)) {
   console.error('OpenSing isn’t installed yet. Follow the install steps in README.md.');
@@ -45,7 +60,7 @@ for (const p of [PORT, INNER]) {
   }
 }
 
-const base = { cwd: root, env: { ...process.env, TMP: tmp, TEMP: tmp, PYTHONUTF8: '1', OPENSING_URL: local, OPENSING_DOOR: `http://127.0.0.1:${DOOR}` } };
+const base = { cwd: root, env: { ...process.env, PATH: `${path.dirname(python)}${path.delimiter}${process.env.PATH ?? ''}`, TMP: tmp, TEMP: tmp, PYTHONUTF8: '1', OPENSING_URL: local, OPENSING_DOOR: `http://127.0.0.1:${DOOR}`, OPENSING_BG_PORT: String(BG_PORT) } };
 execFileSync(process.execPath, [wrangler, 'd1', 'migrations', 'apply', 'opensing', '--local', ...state], {
   ...base, stdio: ['ignore', 'ignore', 'inherit'], env: { ...base.env, CI: '1' },
 });
@@ -73,7 +88,7 @@ const worker = spawn(process.execPath,
 running.push(worker);
 worker.on('exit', (code) => { if (!stopping) { console.error('The Worker stopped.'); stop(code || 1); } });
 try {
-  await relay({ host: lan ? '0.0.0.0' : '127.0.0.1', port: PORT, inner: INNER });
+  await relay({ host: lan ? '0.0.0.0' : '127.0.0.1', port: PORT, inner: INNER, bgPort: BG_PORT });
   await relay({ host: '127.0.0.1', port: DOOR, inner: INNER, as: 'outside' }).catch(() => {}); // without it, add-ons have no door
 } catch (e) {
   console.error(`Couldn’t open port ${PORT}: ${e.message}`);

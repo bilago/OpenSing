@@ -60,7 +60,15 @@ export function addons({ data, root, ipcMain, mine, confirm, runPython, chooseFo
   }
 
   // Downloads one add-on from a marketplace, each file checked against the list, then swaps it in whole.
+  // One install of an add-on at a time: two at once share the folder being filled, and the second deleted what the
+  // first had just put in place (a second press of Install while pip was still running).
+  const installing = new Set();
   async function install(source, name) {
+    if (installing.has(name)) throw new Error('It’s still being installed. Give it a moment.');
+    installing.add(name);
+    try { await installOne(source, name); } finally { installing.delete(name); }
+  }
+  async function installOne(source, name) {
     const entry = (await market(source, true)).addons.find((a) => a.name === name);
     if (!entry || /(^|\/)\.\.(\/|$)/.test(entry.path)) throw new Error('That marketplace no longer has that add-on.');
     const base = lists.get(source).base + (entry.path ? `${entry.path}/` : '');

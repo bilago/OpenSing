@@ -5,11 +5,17 @@ import importlib.util
 import json
 import logging
 import os
+import random
+import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, quote, urlparse
 
 import requests
 import websockets
@@ -32,7 +38,7 @@ def graphics_card():
 
 SERVER = os.environ.get("OPENSING_URL", "http://127.0.0.1:8787").rstrip("/")
 PARTS = ("backing.m4a", "lead.m4a", "lyrics.json")
-OPTIONAL = ("bvox.m4a",)  # backing vocals: songs made before they had their own track, and some duets, don't have one
+OPTIONAL = ("bvox.m4a", "lead1.m4a", "lead2.m4a")  # backing vocals and split duet tracks
 
 
 def host_key():
@@ -102,6 +108,7 @@ def run_job(job, progress):
                 put(song, name, folder / name)
             return {"type": "done", "id": song, **ready}
         progress("Getting the audio")
+        used_source = False
         if again:
             try:
                 original, info = get(song, "original", folder / "original.bin"), None
@@ -115,11 +122,12 @@ def run_job(job, progress):
             original, info = get(song, "upload", folder / "upload.bin"), None
         elif addons.sources():
             original, info = addons.sources()[0]["get"](song, folder)
+            used_source = True
         else:
             raise make.SongError(NO_SEARCH)
         names = {"title": job.get("title", ""), "artist": job.get("artist", "")}
         disc = library.pair(local, folder) if local else None
-        if local and local.suffix.lower() in library.VIDEO:
+        if (local and local.suffix.lower() in library.VIDEO) or (isinstance(info, dict) and info.get("video")):
             done = karaoke_video(folder, progress, original, **names)
             put(song, "video.mp4", folder / "video.mp4")
         elif disc:
@@ -132,8 +140,13 @@ def run_job(job, progress):
                 raise make.SongError(f"{maker['label']} didn't hand back a whole song")
             done["stats"] = {**(done.get("stats") or {}), "maker": make.MAKER}
         else:
-            done = make.make(folder, progress, original, info, **names)
+            done = make.make(folder, progress, original, info, **names, overlap=job.get("overlap"), two_pass=bool(job.get("twoPass")), duet=bool(job.get("duet")))
             done["stats"] = {**(done.get("stats") or {}), "maker": make.MAKER}  # which generation of making made it
+        if used_source:
+            done["stats"] = {**(done.get("stats") or {}), "source": "youtube"}
+        src_ext = (local.suffix if local else Path(original).suffix).lstrip(".").upper()
+        if src_ext and src_ext != "BIN":
+            done["stats"] = {**(done.get("stats") or {}), "ext": src_ext}
         # Add-ons' last steps, on the finished files, before they are saved.
         addons.finish(folder, {"id": song, "file": str(local) if local else None, **{k: done.get(k) for k in ("title", "artist", "duration", "lyrics")}})
         for name in PARTS:
@@ -467,8 +480,178 @@ class Helper:
             wait = min(wait * 2, 15)
 
 
+_bg_lock = threading.Lock()
+_bg_state = {"url": "", "ids": [], "index": 0, "tracks": {}}
+
+
+_YT_NOISE = re.compile(
+    r"\s*[\(\[](?:official\s*(?:music\s*|lyric\s*|hd\s*|4k\s*)?(?:video|audio)|"
+    r"lyrics?(?:\s*video)?|with\s*lyrics|audio(?:\s*only)?|visualizer|"
+    r"karaoke(?:\s*version)?|remastered(?:\s*\d{4})?|hd|4k|hq|explicit|clean)[\)\]]",
+    re.IGNORECASE,
+)
+
+
+def clean_yt_meta(info, fallback_id=""):
+    """Extract clean (title, artist) from yt-dlp info, stripping video tags and splitting 'Artist - Title'."""
+    track = str(info.get("track") or "").strip()
+    artist = str(info.get("artist") or info.get("creator") or "").strip()
+    if track:
+        title = _YT_NOISE.sub("", track).strip() or track
+    else:
+        raw = str(info.get("title") or fallback_id).strip()
+        raw = _YT_NOISE.sub("", raw).strip()
+        raw = re.sub(r"\s*[|｜]\s*.*$", "", raw).strip()
+        m = re.match(r"^(.+?)\s+[-–—]\s+(.+)$", raw)
+        if m:
+            if not artist:
+                artist = m.group(1).strip()
+            title = m.group(2).strip()
+        else:
+            title = raw
+    if not artist:
+        ch = str(info.get("uploader") or info.get("channel") or "").strip()
+        artist = re.sub(r"\s*-\s*Topic$", "", ch, flags=re.IGNORECASE).strip()
+    return title[:150], artist[:100]
+
+
+def next_bg_track(playlist_url, nonce=""):
+    """Return (Path, title, artist) for the next audio track in a YouTube playlist, cached per request nonce."""
+    import yt_dlp
+
+    with _bg_lock:
+        if nonce and (playlist_url, nonce) in _bg_state["tracks"]:
+            return _bg_state["tracks"][(playlist_url, nonce)]
+        if _bg_state["url"] != playlist_url or not _bg_state["ids"]:
+            opts = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "noplaylist": False, "playlistend": 50, "skip_download": True}
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(playlist_url, download=False) or {}
+            entries = info.get("entries") or ([info] if info.get("id") else [])
+            ids = [str(e["id"]) for e in entries if e and e.get("id") and make.VIDEO_ID.fullmatch(str(e["id"]))]
+            if not ids:
+                return None
+            random.shuffle(ids)
+            _bg_state.update(url=playlist_url, ids=ids, index=0, tracks={})
+        vid = _bg_state["ids"][_bg_state["index"] % len(_bg_state["ids"])]
+        _bg_state["index"] += 1
+
+    bg_dir = make.WORK / "bg"
+    bg_dir.mkdir(parents=True, exist_ok=True)
+    meta_file = bg_dir / f"{vid}.json"
+    existing = next((p for p in bg_dir.glob(f"{vid}.*") if p.is_file() and p.suffix.lower() != ".json" and not p.name.endswith(".part")), None)
+    meta = {}
+    if meta_file.is_file():
+        try:
+            meta = json.loads(meta_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            meta = {}
+    if not existing or not meta.get("title"):
+        opts = {
+            "quiet": True,
+            "no_warnings": True,
+            "noplaylist": True,
+            "format": "bestaudio[ext=m4a]/bestaudio/best",
+            "outtmpl": str(bg_dir / "%(id)s.%(ext)s"),
+        }
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=not existing) or {}
+        t, a = clean_yt_meta(info, vid)
+        meta = {"title": t, "artist": a}
+        meta_file.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+        if not existing:
+            existing = next((p for p in bg_dir.glob(f"{vid}.*") if p.is_file() and p.suffix.lower() != ".json" and not p.name.endswith(".part")), None)
+    result = existing and (existing, meta.get("title", ""), meta.get("artist", ""))
+    if result and nonce:
+        with _bg_lock:
+            _bg_state["tracks"][(playlist_url, nonce)] = result
+            if len(_bg_state["tracks"]) > 20:
+                _bg_state["tracks"].pop(next(iter(_bg_state["tracks"])))
+    return result
+
+
+def start_bg_server():
+    port = int(os.environ.get("OPENSING_BG_PORT") or 0)
+    if not port:
+        return
+
+    class BgHandler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            pass
+
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            if parsed.path != "/api/bg/next":
+                self.send_response(404)
+                self.end_headers()
+                return
+            qs = parse_qs(parsed.query)
+            token = (qs.get("token") or [""])[0]
+            expected = AUTH.get("Authorization", "").removeprefix("Bearer ")
+            if expected and token != expected:
+                self.send_response(401)
+                self.end_headers()
+                return
+            playlist_url = (qs.get("list") or [""])[0].strip()
+            nonce = (qs.get("n") or [""])[0].strip()
+            if not playlist_url:
+                self.send_response(400)
+                self.end_headers()
+                return
+            try:
+                found = next_bg_track(playlist_url, nonce)
+            except Exception as e:
+                logging.warning("Background playlist error: %s", e)
+                self.send_response(502)
+                self.end_headers()
+                return
+            if not found:
+                self.send_response(404)
+                self.end_headers()
+                return
+            path, title, artist = found
+            data = path.read_bytes()
+            total = len(data)
+            ctype = {".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".webm": "audio/webm", ".ogg": "audio/ogg"}.get(path.suffix.lower(), "application/octet-stream")
+            meta_headers = [("X-Bg-Title", quote(title)), ("X-Bg-Artist", quote(artist))]
+            rng = self.headers.get("Range")
+            if rng and rng.startswith("bytes="):
+                spec = rng[6:].split(",")[0].strip()
+                start_s, _, end_s = spec.partition("-")
+                start = int(start_s) if start_s else 0
+                end = int(end_s) if end_s else total - 1
+                end = min(end, total - 1)
+                if start >= total or start > end:
+                    self.send_response(416)
+                    self.send_header("Content-Range", f"bytes */{total}")
+                    self.end_headers()
+                    return
+                chunk = data[start:end + 1]
+                self.send_response(206)
+                self.send_header("Content-Type", ctype)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                self.send_header("Content-Length", str(len(chunk)))
+                for k, v in meta_headers:
+                    self.send_header(k, v)
+                self.end_headers()
+                self.wfile.write(chunk)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(total))
+            for k, v in meta_headers:
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data)
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), BgHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
+    start_bg_server()
     GPU = graphics_card()
     # The voice mix is its own program, so making a song can't make a voice stutter. It stops when its pipe closes.
     VOICE = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "voice.py")],

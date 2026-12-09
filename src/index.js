@@ -7,6 +7,8 @@ const ID = /^[\w-]{11}$/;
 const FILES = {
   'backing.m4a': 'audio/mp4',
   'lead.m4a': 'audio/mp4',
+  'lead1.m4a': 'audio/mp4',
+  'lead2.m4a': 'audio/mp4',
   'bvox.m4a': 'audio/mp4', // backing vocals; older songs and some duets don't have it
   'lyrics.json': 'application/json',
   'video.mp4': 'video/mp4', // a karaoke video's picture, without its sound
@@ -24,9 +26,9 @@ const MAX_HISTORY = 50; // songs sung, skipped or removed, newest first
 // lead is for one singer. lead1 and lead2 are for the two singers in a duet.
 // gap is the break between songs in seconds, when they start automatically. screenDelay shows the words on TV pages
 // that much later or earlier, in ms, for a TV that shows the picture late, like a Chromecast.
-const RANGES = { lead: [0, 100], lead1: [0, 100], lead2: [0, 100], bvox: [0, 100], volume: [0, 100], sync: [-500, 500], gap: [0, 600], screenDelay: [0, 3000] };
-const CHOICES = { requests: ['open', 'ask', 'closed'], auto: [true, false], hold: [true, false], out: ['computer', 'tv'], maker: ['computer'], banana: [true, false] };
-const DEFAULTS = { lead: 15, lead1: 15, lead2: 15, bvox: 100, volume: 100, sync: 0, gap: 60, screenDelay: 0, requests: 'open', auto: true, hold: false, out: 'computer', maker: 'computer', folder: '', banana: false };
+const RANGES = { lead: [0, 100], lead1: [0, 100], lead2: [0, 100], bvox: [0, 100], volume: [0, 100], bgVolume: [0, 100], sync: [-500, 500], gap: [0, 600], screenDelay: [0, 3000] };
+const CHOICES = { requests: ['open', 'ask', 'closed'], auto: [true, false], hold: [true, false], out: ['computer', 'tv'], maker: ['computer'], overlap: [2, 4], twoPass: [true, false], banana: [true, false] };
+const DEFAULTS = { lead: 15, lead1: 15, lead2: 15, bvox: 100, volume: 100, bgVolume: 35, sync: 0, gap: 60, screenDelay: 0, requests: 'open', auto: true, hold: false, out: 'computer', maker: 'computer', overlap: 4, twoPass: false, folder: '', bgPlaylist: '', brand: '', banana: false };
 // OpenSing turns the host's own audio files into karaoke songs. Searching elsewhere (the banana) is a secret: hidden
 // everywhere until the host unlocks it in Settings, and only there if the helper has the add-on.
 const PHASES = ['locked', 'idle', 'loading', 'playing', 'paused', 'error'];
@@ -70,10 +72,26 @@ const TRIES_MS = 10 * 60_000; // ...in this long
 const BURST = 30; // messages a guest's page may send...
 const BURST_MS = 10_000; // ...in this long
 
+const clampKey = (v) => (Number.isFinite(Number(v)) ? Math.max(-12, Math.min(12, Math.round(Number(v) * 2) / 2)) : 0);
+const YT_URL = /(?:https?:\/\/)?(?:(?:www|m|music)\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/i;
+const youtubeId = (text) => YT_URL.exec(String(text ?? '').trim())?.[1] ?? null;
+function songTag(row, id = '', ext = '') {
+  let stats = row?.stats;
+  if (typeof stats === 'string') { try { stats = JSON.parse(stats); } catch { stats = {}; } }
+  const cleanExt = String(stats?.ext || ext || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  const extTag = cleanExt ? ` [${cleanExt}]` : '';
+  const duetTag = (stats?.checks?.duet || stats?.duet) ? ' [Duet]' : '';
+  if (!row) return `${id.startsWith('f') ? '[Local]' : '[YT]'}${extTag}`;
+  const isYt = stats?.source === 'youtube' || (!id.startsWith('f') && stats?.source !== 'upload');
+  if (row.lyrics === 'cdg') return `[CDG]${extTag}${duetTag}`;
+  if (row.lyrics === 'video') return `${isYt ? '[YT-Karaoke]' : '[Video]'}${extTag}${duetTag}`;
+  return `${isYt ? '[YT-Generated]' : '[Generated]'}${extTag}${duetTag}`;
+}
+
 // Admin on another device (the host's phone): off until the host turns it on in Settings and sets a password of
 // their own. It only gets the live controls below; the host key itself still only works on this computer.
-const REMOTE_TYPES = new Set(['search', 'next', 'play', 'restart', 'set', 'move', 'remove', 'add', 'again', 'approve', 'decline', 'files', 'hostPress']);
-const REMOTE_SET = new Set(['type', 'volume', 'lead', 'lead1', 'lead2', 'bvox', 'sync', 'gap', 'screenDelay', 'requests', 'auto']);
+const REMOTE_TYPES = new Set(['search', 'next', 'play', 'restart', 'moreTime', 'seek', 'set', 'setKey', 'skipBg', 'move', 'remove', 'add', 'again', 'approve', 'decline', 'files', 'hostPress']);
+const REMOTE_SET = new Set(['type', 'volume', 'bgVolume', 'lead', 'lead1', 'lead2', 'bvox', 'sync', 'gap', 'screenDelay', 'requests', 'auto']);
 // ponytail: one salted SHA-256, because it's only reachable on the host's Wi-Fi and wrong tries are limited per device.
 // Use PBKDF2 if this password is ever accepted from the internet.
 const digest = async (salt, password) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${salt}:${password}`)))].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -113,15 +131,16 @@ export default {
       // they wrote their models down, which only the newest of them did. Karaoke files and videos aren't made at all.
       const full = host && url.searchParams.get('full') === '1';
       const { results } = await env.DB.prepare(
-        `SELECT id, title, artist, duration, lyrics${host ? ', made_at, stats' : ''} FROM songs ORDER BY artist, title LIMIT 2000`,
+        `SELECT id, title, artist, duration, lyrics, stats${host ? ', made_at' : ''} FROM songs ORDER BY artist, title LIMIT 2000`,
       ).all();
-      if (!host) return Response.json(results);
+      if (!host) return Response.json(results.map(({ stats, ...r }) => ({ ...r, tag: songTag({ lyrics: r.lyrics, stats }, r.id) })));
       const now = await party.makerNow();
       return Response.json(results.map(({ made_at, stats: text, ...r }) => {
         let stats = {};
         try { stats = JSON.parse(text); } catch { /* none */ }
+        const tag = songTag({ lyrics: r.lyrics, stats }, r.id);
         const old = !!now && !['cdg', 'video'].includes(r.lyrics) && !(stats.maker >= now) && !(stats.maker === undefined && stats.models);
-        return full ? { ...r, made_at, stats, old } : { ...r, ...(old && { old }) };
+        return full ? { ...r, made_at, stats, old, tag } : { ...r, tag, ...(old && { old }) };
       }));
     }
 
@@ -175,6 +194,18 @@ export class Party extends DurableObject {
     this.s.session ??= { code: newCode(), started: Date.now() };
     // Song lists that admin and guests can filter by. The first ones are the country charts.
     this.s.lists ??= Object.entries(CHARTS).map(([name, songs], n) => ({ id: `chart${n}`, name, songs, hidden: false }));
+    ctx.blockConcurrencyWhile(async () => {
+      const { results } = await env.DB.prepare('SELECT id, lyrics, stats FROM songs').all();
+      const tags = new Map(results.map((r) => [r.id, songTag(r, r.id)]));
+      let changed = false;
+      for (const item of [this.s.current, ...this.s.queue, ...this.s.pending, ...this.s.history]) {
+        if (item && !item.tag) {
+          item.tag = tags.get(item.song) ?? songTag(null, item.song);
+          changed = true;
+        }
+      }
+      if (changed) ctx.storage.kv.put('state', this.s);
+    });
   }
 
   // For the song list, which guests may only load with the code. Wrong codes count towards the device's limit.
@@ -252,8 +283,11 @@ export class Party extends DurableObject {
       song: q.song,
       title: q.title,
       artist: q.artist,
-      singer: singer.name,
+      singer: q.duet && q.partner ? `${singer.name} & ${q.partner}` : singer.name,
       colour: q.colour ?? singer.colour,
+      key: clampKey(q.key),
+      ...(q.tag && { tag: q.tag }),
+      ...(q.duet ? { duet: true, ...(q.partner && { partner: q.partner }) } : {}),
       mine: belongs(q, gid),
       ...(this.s.labels?.[q.qid] && { labels: Object.values(this.s.labels[q.qid]) }), // a few words from add-ons: "3 votes"
       ...(q.notes && (!gid || belongs(q, gid)) && { notes: q.notes }), // what was filled in with the request: for the host, and whoever asked
@@ -276,6 +310,7 @@ export class Party extends DurableObject {
     const list = ordered(this.s.queue);
     const helper = !!this.helper();
     const external = set.banana && !!this.helper() && !!this.who(this.helper()).machine?.search;
+    const youtube = !!this.helper() && !!this.who(this.helper()).machine?.search;
     // Seconds left, not a time of day, because the pages' clocks can be wrong.
     const wait = rest && { left: rest.until && Math.max(0, (rest.until - Date.now()) / 1000) };
     for (const ws of [...this.byRole('guest'), ...this.byRole('tv'), ...this.byRole('screen'), ...this.byRole('admin')]) {
@@ -285,6 +320,7 @@ export class Party extends DurableObject {
         helper,
         requests: set.requests,
         external,
+        youtube,
         folder: helper && (!!set.folder || !!this.who(this.helper()).machine?.stores), // there is a music folder, or an add-on's store, to search
         rest: wait,
         gels: this.s.gels ?? [], // colours beyond OpenSing's six
@@ -294,6 +330,7 @@ export class Party extends DurableObject {
       if (role === 'admin' || role === 'guest') msg.lists = this.s.lists.filter((l) => role === 'admin' || (!l.hidden && l.songs.length));
       if (role === 'screen') msg.player = this.player();
       if (role === 'guest') {
+        msg.brand = set.brand || '';
         msg.pending = pending.filter((q) => belongs(q, gid)).map((q) => this.view(q, gid));
         msg.colour = singers[gid].colour;
         msg.extras = ((helper && this.who(this.helper()).machine?.guest) || []).map((c) => ({ ...c, shown: this.s.shown?.more?.[c.id] ?? '' })); // more to do, from the helper's add-ons, with the words each is showing
@@ -318,7 +355,7 @@ export class Party extends DurableObject {
         msg.look = this.s.look ?? null; // which add-on's look the TV wears, and why it was taken off if it was
         msg.limited = !!this.who(ws).remote; // admin on another device: the live controls only
         msg.remote = { on: !!this.s.remote?.on, set: !!this.s.remote?.hash };
-        msg.history = this.s.history.map((h) => ({ hid: h.hid, title: h.title, artist: h.artist, how: h.how, at: h.at, singer: singers[h.gid]?.name ?? '', colour: h.colour ?? singers[h.gid]?.colour }));
+        msg.history = this.s.history.map((h) => ({ hid: h.hid, title: h.title, artist: h.artist, how: h.how, at: h.at, ...(h.tag && { tag: h.tag }), singer: singers[h.gid]?.name ?? '', colour: h.colour ?? singers[h.gid]?.colour }));
       }
       this.send(ws, msg);
     }
@@ -356,6 +393,9 @@ export class Party extends DurableObject {
       this.send(helper, {
         type: 'job',
         id: next.song,
+        overlap: set.overlap ?? 4,
+        twoPass: !!set.twoPass,
+        duet: !!next.duet,
         title: next.title,
         artist: next.artist,
         upload: !!jobs[next.song].upload,
@@ -416,6 +456,8 @@ export class Party extends DurableObject {
       const colour = chosen(m.colour, this.s.gels?.length) ?? known?.colour ?? this.nextColour();
       this.s.singers[gid] = { last: 0, ...known, colour, name };
       ws.serializeAttachment({ ...this.who(ws), role: 'guest', gid });
+      await this.touchUser(name, colour);
+      await this.sendHistory(ws, name);
       return this.commit();
     }
     // tv is the page that plays the sound, which is admin. A screen is a TV page, which only shows the words.
@@ -488,9 +530,13 @@ export class Party extends DurableObject {
       return this.send(ws, { type: 'results', items: [], error: 'Wait a moment, then search again.' });
     }
     const helper = this.helper();
-    if (!this.s.set.banana) return; // the secret is locked, so there's no such search
+    const isYt = !!youtubeId(q);
+    if (!isYt && !this.s.set.banana) return; // the secret is locked, so there's no general external search
     if (!helper) {
       return this.send(ws, { type: 'results', items: [], error: 'The host’s helper is off, so you can’t search externally. You can still pick a saved song.' });
+    }
+    if (isYt && !this.who(helper).machine?.search) {
+      return this.send(ws, { type: 'results', items: [], error: 'YouTube links need a source add-on (such as YouTube links) enabled in OpenSing.' });
     }
     const rid = crypto.randomUUID();
     ws.serializeAttachment({ ...me, searched: Date.now(), rid });
@@ -509,9 +555,9 @@ export class Party extends DurableObject {
   // The song's saved names if we have it, or the ones sent with the request.
   async song(id, sent) {
     if (typeof id !== 'string' || !ID.test(id)) return null;
-    const row = await this.env.DB.prepare('SELECT title, artist FROM songs WHERE id = ?').bind(id).first();
+    const row = await this.env.DB.prepare('SELECT title, artist, lyrics, stats FROM songs WHERE id = ?').bind(id).first();
     const title = row?.title ?? clean(sent.title, 150);
-    return title ? { song: id, title, artist: row?.artist ?? clean(sent.artist, 100), saved: !!row } : null;
+    return title ? { song: id, title, artist: row?.artist ?? clean(sent.artist, 100), tag: songTag(row, id, sent.ext), saved: !!row } : null;
   }
 
   nextColour() {
@@ -530,13 +576,62 @@ export class Party extends DurableObject {
     return gid;
   }
 
+  // Persistent user profile & song history (keyed by lowercase username so it travels across devices).
+  async touchUser(name, colour = 0) {
+    const cleanName = clean(name, 24);
+    if (!cleanName) return;
+    await this.env.DB.prepare(
+      `INSERT INTO users (name_key, name, colour, last_seen) VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+       ON CONFLICT(name_key) DO UPDATE SET name = excluded.name, colour = excluded.colour, last_seen = CURRENT_TIMESTAMP`,
+    ).bind(cleanName.toLowerCase(), cleanName, Number.isInteger(colour) ? colour : 0).run();
+  }
+
+  async sendHistory(ws, name) {
+    const key = clean(name, 24).toLowerCase();
+    if (!key) return;
+    const { results } = await this.env.DB.prepare(
+      `SELECT h.song_id AS song, h.title, h.artist, h.key_shift AS key, h.sung_at, s.lyrics, s.stats
+       FROM user_history h LEFT JOIN songs s ON s.id = h.song_id
+       WHERE h.name_key = ? ORDER BY h.id DESC LIMIT 50`,
+    ).bind(key).all();
+    const lastKeys = {};
+    const items = results.map(({ lyrics, stats, ...row }) => {
+      if (!(row.song in lastKeys)) lastKeys[row.song] = clampKey(row.key);
+      return { ...row, tag: songTag(lyrics ? { lyrics, stats } : null, row.song) };
+    });
+    this.send(ws, { type: 'myHistory', items, lastKeys });
+  }
+
+  async recordUserHistory(q) {
+    const name = this.s.singers[q.gid]?.name;
+    const key = clean(name, 24).toLowerCase();
+    if (!key) return;
+    await this.touchUser(name, q.colour ?? this.s.singers[q.gid]?.colour ?? 0);
+    await this.env.DB.prepare(
+      'INSERT INTO user_history (name_key, song_id, title, artist, key_shift) VALUES (?, ?, ?, ?, ?)',
+    ).bind(key, q.song, q.title, q.artist, clampKey(q.key)).run();
+    for (const ws of this.byRole('guest')) {
+      const g = this.s.singers[this.who(ws).gid];
+      if (g && g.name.toLowerCase() === key) await this.sendHistory(ws, g.name);
+    }
+  }
+
   // by is the guest who added the song. colour is only for this song.
-  enqueue(gid, { song, title, artist, saved }, { by, colour, notes } = {}) {
+  enqueue(gid, { song, title, artist, tag, saved }, { by, colour, notes, key, duet, partner } = {}) {
     const singer = this.s.singers[gid];
     singer.last = roundFor(this.s.current?.round ?? this.lowestRound(), singer.last);
-    this.s.queue.push({ qid: ++this.s.seq, gid, by, colour, notes, song, title, artist, round: singer.last });
+    const isDuet = duet === true;
+    const partnerName = isDuet ? clean(partner, 24) : '';
+    this.s.queue.push({ qid: ++this.s.seq, gid, by, colour, notes, key: clampKey(key), ...(tag && { tag }), ...(isDuet && { duet: true, ...(partnerName && { partner: partnerName }) }), song, title, artist, round: singer.last });
     if (!saved) this.s.jobs[song] ??= { stage: 'waiting' };
+    this.resume();
     this.commit();
+  }
+
+  // With automatic start on, a song that becomes ready while nothing is up gets its break and starts. The party's
+  // first song still waits for the host.
+  resume() {
+    if (!this.s.current && this.s.set.auto && this.s.started && nextReady(this.s.queue, this.s.jobs)) this.advance(false);
   }
 
   async guest(ws, me, m) {
@@ -586,10 +681,21 @@ export class Party extends DurableObject {
         this.send(helper, { type: 'requested', request: { song: found.song, title: found.title, artist: found.artist, singer: s.singers[gid].name, by: own,
           notes: Object.fromEntries(filled.map(([f, text]) => [f.name, text])) } });
       }
+      const key = clampKey(m.key);
+      const duet = m.duet === true;
+      const partner = duet ? clean(m.partner, 24) : '';
       this.send(ws, { type: 'added', title: found.title, name: s.singers[gid].name, ask });
-      if (!ask) return this.enqueue(gid, found, { by: me.gid, colour, notes });
-      s.pending.push({ qid: ++s.seq, gid, by: me.gid, colour, notes, song: found.song, title: found.title, artist: found.artist });
+      if (!ask) return this.enqueue(gid, found, { by: me.gid, colour, notes, key, duet, partner });
+      s.pending.push({ qid: ++s.seq, gid, by: me.gid, colour, notes, key, ...(found.tag && { tag: found.tag }), ...(duet && { duet: true, ...(partner && { partner }) }), song: found.song, title: found.title, artist: found.artist });
       this.commit();
+    } else if (m.type === 'setKey') {
+      const q = [s.current, ...s.queue, ...s.pending].find((x) => x?.qid === m.qid && belongs(x, me.gid));
+      if (!q) return;
+      q.key = clampKey(m.key);
+      this.commit();
+    } else if (m.type === 'myHistory') {
+      const singer = s.singers[me.gid];
+      if (singer) await this.sendHistory(ws, singer.name);
     } else if (m.type === 'remove') {
       const mine = (q) => q.qid === m.qid && belongs(q, me.gid);
       if (!this.answer(mine)) this.drop(mine);
@@ -663,8 +769,8 @@ export class Party extends DurableObject {
 
   // So admin can put a song back after a mistake.
   remember(q, how) {
-    const { gid, colour, song, title, artist } = q;
-    this.s.history.unshift({ hid: ++this.s.seq, gid, colour, song, title, artist, how, at: Date.now() });
+    const { gid, colour, song, title, artist, key, tag } = q;
+    this.s.history.unshift({ hid: ++this.s.seq, gid, colour, key: clampKey(key), ...(tag && { tag }), song, title, artist, how, at: Date.now() });
     this.s.history.length = Math.min(this.s.history.length, MAX_HISTORY);
   }
 
@@ -672,11 +778,18 @@ export class Party extends DurableObject {
   advance(start) {
     // A song that never started (the host chose Next singer during the break) was skipped.
     if (this.s.current) {
-      this.tell('song_ended', { ...this.entry(this.s.current), how: this.s.rest ? 'skipped' : 'sung' });
-      this.remember(this.s.current, this.s.rest ? 'skipped' : 'sung');
+      const how = this.s.rest ? 'skipped' : 'sung';
+      this.tell('song_ended', { ...this.entry(this.s.current), how });
+      this.remember(this.s.current, how);
+      if (how === 'sung') this.ctx.waitUntil(this.recordUserHistory(this.s.current));
     }
     const pick = nextReady(this.s.queue, this.s.jobs);
     this.s.current = pick ?? null;
+    if (pick) {
+      // If a duet song wasn't queued as a duet, mute First voice (for the solo singer) and keep Second voice up.
+      if (pick.duet) { this.s.set.lead1 = DEFAULTS.lead1; this.s.set.lead2 = DEFAULTS.lead2; }
+      else { this.s.set.lead1 = 0; this.s.set.lead2 = 100; }
+    }
     this.s.queue = this.s.queue.filter((q) => q !== pick);
     this.s.playing = !!pick && start;
     this.s.take++;
@@ -725,7 +838,8 @@ export class Party extends DurableObject {
     if (m.type === 'player' && PHASES.includes(m.phase)) {
       const time = (v, low = 0) => (Number.isFinite(v) ? Math.max(low, v) : 0);
       // Just before a song starts, its position is a little below 0.
-      const player = { phase: m.phase, take: m.take, pos: time(m.pos, -5), dur: time(m.dur), duet: m.duet === true, bvox: m.bvox === true, error: clean(m.error, 200), at: Date.now() };
+      const bgTrack = m.bgTrack?.title ? { title: clean(m.bgTrack.title, 150), artist: clean(m.bgTrack.artist, 100) } : null;
+      const player = { phase: m.phase, take: m.take, pos: time(m.pos, -5), dur: time(m.dur), duet: m.duet === true, bvox: m.bvox === true, bgTrack, error: clean(m.error, 200), at: Date.now() };
       ws.serializeAttachment({ ...me, player });
       this.broadcast();
     } else if (m.type === 'ended') {
@@ -766,6 +880,10 @@ export class Party extends DurableObject {
       else this.advance(!s.current);
     } else if (m.type === 'play') {
       this.play(m);
+    } else if (m.type === 'moreTime' && s.rest?.until) {
+      s.rest.until = Math.max(Date.now(), s.rest.until) + 30_000;
+      this.ctx.storage.setAlarm(s.rest.until);
+      this.commit();
     } else if (m.type === 'newSession') {
       // A fresh queue, singers, requests and played list, with the host's code. Songs, lists and settings stay.
       const code = codeOf(m.code);
@@ -788,6 +906,9 @@ export class Party extends DurableObject {
       s.rest = null;
       s.take++;
       this.commit();
+    } else if (m.type === 'seek' && s.current && Number.isFinite(m.pos)) {
+      const pos = Math.max(0, m.pos);
+      for (const x of this.byRole('tv')) this.send(x, { type: 'seek', take: s.take, pos });
     } else if (m.type === 'set') {
       const { auto, gap } = s.set;
       for (const [k, [low, high]] of Object.entries(RANGES)) {
@@ -796,8 +917,13 @@ export class Party extends DurableObject {
       for (const [k, allowed] of Object.entries(CHOICES)) if (allowed.includes(m[k])) s.set[k] = m[k];
       // Songs can also be made wherever an add-on of the helper's makes them.
       if (this.helper() && this.who(this.helper()).machine?.makers?.some((x) => x.id === m.maker && x.ready)) s.set.maker = m.maker;
-      // The music folder on the helper's computer, chosen in the app. Only the helper reads it.
-      if (typeof m.folder === 'string') s.set.folder = m.folder.trim().slice(0, 400);
+      // The music folder(s) on the helper's computer, newline-separated. Only the helper reads them.
+      if (typeof m.folder === 'string') {
+        const cleanFolders = [...new Set(m.folder.split(/\r?\n/).map((f) => f.trim()).filter(Boolean))];
+        s.set.folder = cleanFolders.join('\n').slice(0, 4000);
+      }
+      if (typeof m.bgPlaylist === 'string') s.set.bgPlaylist = m.bgPlaylist.trim().slice(0, 400);
+      if (typeof m.brand === 'string') s.set.brand = clean(m.brand, 30);
       if (s.rest && (s.set.auto !== auto || s.set.gap !== gap)) this.rest(); // starts, stops or restarts the countdown
       this.commit();
     } else if (m.type === 'move') {
@@ -814,7 +940,12 @@ export class Party extends DurableObject {
       if (!found) return;
       const gid = this.singer(name);
       this.send(ws, { type: 'added', title: found.title, name: s.singers[gid].name });
-      this.enqueue(gid, found);
+      this.enqueue(gid, found, { key: m.key, duet: m.duet, partner: m.partner });
+    } else if (m.type === 'setKey') {
+      const q = [s.current, ...s.queue, ...s.pending].find((x) => x?.qid === m.qid);
+      if (!q) return;
+      q.key = clampKey(m.key);
+      this.commit();
     } else if (m.type === 'remote') {
       // Admin on another device: its password, and on or off. A new password or turning it off sends those devices away.
       const password = typeof m.password === 'string' ? m.password : '';
@@ -835,6 +966,8 @@ export class Party extends DurableObject {
       this.commit();
     } else if (m.type === 'uncast') {
       for (const x of this.byRole('screen')) if (this.who(x).cast) this.send(x, { type: 'uncast' });
+    } else if (m.type === 'skipBg') {
+      for (const x of this.byRole('tv')) this.send(x, { type: 'skipBg' });
     } else if (m.type === 'again') {
       // Back to the end of the queue, for the same singer.
       const h = s.history.find((x) => x.hid === m.hid);
@@ -917,7 +1050,7 @@ export class Party extends DurableObject {
     if (m.type === 'files') {
       const ws = [...this.byRole('guest'), ...this.byRole('admin')].find((w) => this.who(w).fid === m.rid);
       const items = Array.isArray(m.items) ? m.items.filter((i) => ID.test(i?.id)).slice(0, 20)
-        .map((i) => ({ id: i.id, title: clean(i.title, 150), artist: clean(i.artist, 100), duration: Number(i.duration) || 0, kind: i.kind === 'audio' ? undefined : clean(i.kind, 30) || undefined })) : null;
+        .map((i) => ({ id: i.id, title: clean(i.title, 150), artist: clean(i.artist, 100), duration: Number(i.duration) || 0, kind: i.kind === 'audio' ? undefined : clean(i.kind, 30) || undefined, ...(i.ext && { ext: clean(i.ext, 10) }) })) : null;
       return this.send(ws, { type: 'files', q: clean(m.q, 120), items });
     }
     if (m.type === 'results') {
@@ -1021,8 +1154,10 @@ export class Party extends DurableObject {
         .run();
       delete this.s.jobs[m.id];
       this.s.wishes = this.s.wishes.filter((w) => w.song !== m.id);
-      for (const q of [...this.s.queue, this.s.current]) if (q?.song === m.id) Object.assign(q, { title, artist });
+      const tag = songTag({ lyrics: clean(m.lyrics, 20) || 'none', stats: m.stats ?? {} }, m.id);
+      for (const q of [...this.s.queue, this.s.current]) if (q?.song === m.id) Object.assign(q, { title, artist, tag });
       for (const w of [...this.byRole('guest'), ...this.byRole('admin')]) this.send(w, { type: 'catalogue' });
+      this.resume();
     } else return;
     this.commit();
   }

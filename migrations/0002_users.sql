@@ -1,0 +1,21 @@
+CREATE TABLE IF NOT EXISTS users (
+  name_key TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  colour INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_seen TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS user_history (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name_key TEXT NOT NULL,
+  song_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  artist TEXT NOT NULL,
+  key_shift REAL NOT NULL DEFAULT 0,
+  sung_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (name_key) REFERENCES users(name_key)
+);
+
+CREATE INDEX IF NOT EXISTS idx_user_history_user_song
+  ON user_history(name_key, sung_at DESC);

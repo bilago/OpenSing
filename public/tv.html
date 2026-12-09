@@ -189,6 +189,15 @@ async function getFile(song, name) {
 /* ---- following the player in admin ---- */
 let heard = null; // { pos, at, running }: where the player's song was, and when we heard
 const playerTime = () => (heard ? heard.pos + (heard.running ? (performance.now() - heard.at) / 1000 : 0) : 0);
+function stopMedia() {
+  disc = null;
+  film = false;
+  document.body.style.backgroundColor = '';
+  $('disc').hidden = $('film').hidden = true;
+  $('film').pause();
+  if ($('film').src) URL.revokeObjectURL($('film').src);
+  $('film').removeAttribute('src');
+}
 function follow() {
   const p = state.player, cur = state.current;
   if (!cur || p?.take !== state.take || !['loading', 'playing', 'paused'].includes(p.phase)) {
@@ -199,6 +208,7 @@ function follow() {
     heard = null;
     $('bar').style.transform = '';
     phase = 'idle';
+    stopMedia();
     return;
   }
   heard = { pos: p.pos, at: performance.now(), running: p.phase === 'playing' };
@@ -208,13 +218,7 @@ function follow() {
     lines = [];
     duet = false;
     shown = -2;
-    disc = null;
-    film = false;
-    document.body.style.backgroundColor = '';
-    $('disc').hidden = $('film').hidden = true;
-    $('film').pause();
-    URL.revokeObjectURL($('film').src);
-    $('film').removeAttribute('src');
+    stopMedia();
     message(cur.singer, [cur.title, cur.artist].filter(Boolean).join(', '));
     const mine = ++loading;
     getFile(cur.song, 'lyrics.json').then((r) => r.json()).then((words) => {
@@ -401,10 +405,11 @@ function show() {
   const quiet = !on() && phase !== 'loading'; // between songs
   const next = cur ? null : queue.find((q) => !q.job);
   $('singer').textContent = quiet ? '' : cur.singer;
-  $('song').textContent = quiet ? '' : full(cur);
+  const bg = state.player?.bgTrack;
+  $('song').textContent = quiet ? (bg?.title ? `Now Listening to: ${bg.title}${bg.artist ? ` by ${bg.artist}` : ''}` : '') : full(cur);
   if (!cur) {
     if (next) message(next.singer, full(next), 'Up next');
-    else if (queue.length) message('Making the first song', status(queue[0]));
+    else if (queue.length) message(queue[0].singer ? `Making ${queue[0].singer}’s song` : 'Making the next song', status(queue[0]));
     else message('Who’s singing first?', state.requests === 'closed' ? 'Requests open soon' : 'Scan the code to add a song');
   } else if (!on() && phase !== 'loading') {
     message(cur.singer, full(cur), state.rest ? 'Up next' : '');
@@ -444,6 +449,8 @@ function receive(m) {
   if (m.type !== 'state') return;
   moreGels(m.gels);
   state = m;
+  $('logo').textContent = m.set.brand || lookLogo || 'OpenSing';
+  document.title = `${m.set.brand || 'OpenSing'} TV`;
   $('extra').replaceChildren(...(m.tvBox ?? []).slice(0, 3).map((text) => el('div', text))); // three add-ons at most have room
   $('extra').hidden = !$('extra').children.length;
   // An add-on's look was put on, changed or taken off: ask for it.
@@ -538,10 +545,12 @@ function joinShows() {
   layer?.style.removeProperty('pointer-events');
   return { shows: clear, size: Math.min(r.width, r.height) };
 }
+let lookLogo = '';
 function wear({ id, css, logo }) {
   const sheet = $('look');
   sheet.textContent = id ? css : '';
-  $('logo').textContent = (id && logo) || 'OpenSing';
+  lookLogo = id && logo ? logo : '';
+  $('logo').textContent = state?.set?.brand || lookLogo || 'OpenSing';
   document.documentElement.classList.toggle('looked', !!id);
   look.id = id;
   shownCode = null;

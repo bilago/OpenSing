@@ -108,18 +108,35 @@ def named(stem, artist):
     return {"title": title_part, "artist": artist or artist_part} if sep else {"title": name, "artist": artist}
 
 
+def split_folders(folder):
+    """Split a newline-separated folder string (or sequence) into non-empty folder paths."""
+    if isinstance(folder, (list, tuple)):
+        return [str(f).strip() for f in folder if str(f).strip()]
+    return [line.strip() for line in str(folder or "").splitlines() if line.strip()]
+
+
 def songs(folder):
-    """Every song in the folder, with its tags. Lists the folder at most every FRESH seconds."""
+    """Every song across the configured folder(s), with its tags. Lists at most every FRESH seconds."""
+    dirs = split_folders(folder)
+    key = "\n".join(dirs)
     with _lock:
-        if _index["folder"] == folder and time.time() - _index["listed"] < FRESH:
+        if _index["folder"] == key and time.time() - _index["listed"] < FRESH:
             return _index["songs"]
         try:
             cache = json.loads(CACHE.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             cache = {}
-        if not Path(folder).is_dir():  # unplugged, moved, or from another computer: not the same as no songs
-            raise FileNotFoundError(f"No such folder: {folder}")
-        files = [p for p in Path(folder).rglob("*") if p.suffix.lower() in AUDIO | VIDEO | {".zip"} | set(FORMATS) and p.is_file()]
+        if not dirs or not all(Path(d).is_dir() for d in dirs):  # unplugged, moved, or from another computer
+            raise FileNotFoundError(f"No such folder: {key}")
+        seen_paths = set()
+        files = []
+        for d in dirs:
+            for p in Path(d).rglob("*"):
+                if p.suffix.lower() in AUDIO | VIDEO | {".zip"} | set(FORMATS) and p.is_file():
+                    rp = str(p.resolve()).lower()
+                    if rp not in seen_paths:
+                        seen_paths.add(rp)
+                        files.append(p)
         stamp = {str(p): f"{p.stat().st_mtime_ns}:{p.stat().st_size}" for p in files}
         new = [p for p in files if cache.get(str(p), {}).get("stamp") != stamp[str(p)]]
         with ThreadPoolExecutor(8) as pool:
@@ -129,12 +146,12 @@ def songs(folder):
         for p in sorted(files):
             tags = cache[str(p)]["tags"]
             if tags:
-                found.append({"id": song_id(p), "path": str(p), **tags, "kind": FORMATS[p.suffix.lower()]["name"] if p.suffix.lower() in FORMATS else "video" if p.suffix.lower() in VIDEO else "cdg" if pair(p) else "audio",
+                found.append({"id": song_id(p), "path": str(p), **tags, "ext": p.suffix.lstrip(".").upper(), "kind": FORMATS[p.suffix.lower()]["name"] if p.suffix.lower() in FORMATS else "video" if p.suffix.lower() in VIDEO else "cdg" if pair(p) else "audio",
                               "words": norm(" ".join((tags["title"], tags["artist"], tags["album"])))})
         if new:
             CACHE.parent.mkdir(parents=True, exist_ok=True)
             CACHE.write_text(json.dumps({k: v for k, v in cache.items() if k in stamp}, ensure_ascii=False), encoding="utf-8")
-        _index.update(folder=folder, listed=time.time(), songs=found)
+        _index.update(folder=key, listed=time.time(), songs=found)
         return found
 
 
@@ -145,7 +162,7 @@ def search(folder, query, limit=20):
         return []
     hits = [s for s in songs(folder) if all(w in s["words"].split() or any(x.startswith(w) for x in s["words"].split()) for w in words)]
     hits.sort(key=lambda s: (not all(w in norm(s["title"]) for w in words), norm(s["artist"]), norm(s["title"])))
-    return [{k: s[k] for k in ("id", "title", "artist", "duration", "kind")} for s in hits[:limit]]
+    return [{k: s[k] for k in ("id", "title", "artist", "duration", "kind", "ext") if k in s} for s in hits[:limit]]
 
 
 def path_of(folder, song):
