@@ -1,0 +1,7 @@
+{
+  "name": "song-history",
+  "title": "Song history",
+  "description": "Remembers each singer's recently sung songs (with a host switch, time limit, and clear button) and lets guests view theirs.",
+  "version": "1.0.0",
+  "api": 1
+}

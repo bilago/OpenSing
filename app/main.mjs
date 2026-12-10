@@ -6,7 +6,7 @@
 //   npm run app -- --local   this PC only
 import { app, BrowserWindow, dialog, ipcMain, Notification, powerSaveBlocker, shell } from 'electron';
 import { spawn, execFileSync } from 'node:child_process';
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rm, writeFileSync } from 'node:fs';
+import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rm, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
@@ -180,10 +180,23 @@ function run() {
     // anything starts. Later runs only ask whether anything is missing, which takes a moment.
     async function begin() {
       // Installed, the packages go in a Python of their own in the data folder, made once from the bundled one.
-      if (installed && !existsSync(python)) {
-        call('step', 'Getting ready…');
-        await new Promise((done) => spawn(basePython, ['-m', 'venv', path.dirname(path.dirname(python))], { windowsHide: true })
-          .on('exit', done).on('error', done));
+      // Keep pyvenv.cfg pointing at the current bundled Python so portable/moved builds always find python.exe.
+      if (installed) {
+        const venv = path.dirname(path.dirname(python));
+        if (!existsSync(python)) {
+          call('step', 'Getting ready…');
+          await new Promise((done) => spawn(basePython, ['-m', 'venv', venv], { windowsHide: true })
+            .on('exit', done).on('error', done));
+        }
+        const cfgPath = path.join(venv, 'pyvenv.cfg');
+        if (existsSync(cfgPath)) {
+          const home = path.dirname(basePython);
+          const raw = readFileSync(cfgPath, 'utf8');
+          const next = raw
+            .replace(/^home\s*=.*$/m, `home = ${home}`)
+            .replace(/^executable\s*=.*$/m, `executable = ${basePython}`);
+          if (next !== raw) writeFileSync(cfgPath, next, 'utf8');
+        }
       }
       const status = await runPython([path.join(root, 'helper/firstrun.py'), '--status']);
       if (status.ok && JSON.parse(status.text).ready) return start();
@@ -320,7 +333,7 @@ Add-ons, moving the old one: ${err.message}
     const local = await firewall();
     call('step', local ? 'Starting the party on this computer only…' : 'Starting the party…');
     // The installed Node runs start.mjs. Electron's own Node breaks Wrangler, which starts Node again with its arguments.
-    const p = server = spawn('node', [path.join(root, 'start.mjs'), '--no-open', ...(local || process.argv.includes('--local') ? ['--local'] : [])],
+    const p = server = spawn('node', [path.join(root, 'start.mjs'), '--no-open', ...(opened ? [] : ['--fresh']), ...(local || process.argv.includes('--local') ? ['--local'] : [])],
       { cwd: root, windowsHide: true });
     p.on('error', () => fail('Node.js isn’t installed. Install it from nodejs.org.'));
     let output = '';
@@ -334,7 +347,6 @@ Add-ons, moving the old one: ${err.message}
           call('step', 'Opening admin…');
           // The first time, admin asks whether to carry on the last session. A restart goes straight back into it.
           win.loadURL(opened ? admin : `${admin}&fresh=1`);
-          if (!opened && installed) win.webContents.once('did-finish-load', checkForUpdate);
           opened = true;
         }
       });

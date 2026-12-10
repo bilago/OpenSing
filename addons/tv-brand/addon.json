@@ -1,0 +1,7 @@
+{
+  "name": "tv-brand",
+  "title": "TV brand",
+  "description": "Replaces the OpenSing logo on the TV screen with your own custom brand or party name.",
+  "version": "1.0.0",
+  "api": 1
+}

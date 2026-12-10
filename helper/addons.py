@@ -30,7 +30,7 @@ add-on as it starts and calls its setup(opensing) once. There the add-on says wh
     opensing.join_address(url), opensing.door    another way in for guests than this Wi-Fi, which the add-on brings
     opensing.effect(name, label, create, tip)    an effect on the microphones, with a slider of its own
     opensing.preset(name, amounts)               a ready-made mix of effects
-    opensing.on(event, function)                 ready, song_made, song_requested, song_started, song_ended
+    opensing.on(event, function)                 ready, song_made, song_requested, song_started, song_ended, singer_joined, queue_changed
     opensing.now_buttons(labels, run, title)     a few choices on the song being sung, on the guests' phones: a rating
     opensing.helper                              the folder of OpenSing's own helper, for a maker that runs its code elsewhere
     opensing.card(note, fields, actions, status) its card in the Add-ons tab, drawn by the app
@@ -45,9 +45,11 @@ An add-on that fails is switched off for this run, with the reason on its card, 
 
     python addons.py --check                     tests this file with the example add-on
     python addons.py new <folder> <parts...>     starts an add-on: a working one with the parts you name
-    python addons.py try <folder> [...]          tries an add-on from its folder, without the app (docs/addons.md)
+    python addons.py try <folder> [...]          tries an add-on from its folder, without the app (docs/addons.md);
+                                                 several steps in one go with --then between them
     python addons.py run <name> <action>         what the app runs for a card's button (the card's values on stdin)
 """
+import copy
 import importlib.util
 import inspect
 import json
@@ -471,6 +473,11 @@ class Addon:
         song_started(entry): a song has begun to play. entry is {"qid", "song", "title", "artist", "singer",
         "singer_id"}; singer_id is the singer's guest id, the same as guest["id"] when that guest presses something.
         song_ended(entry): it is over; entry also has "how": "sung" or "skipped".
+        singer_joined(singer): someone new is at the party: {"singer", "singer_id"}. A guest joining from their phone,
+        or a name the host or a guest added a song for. Not sent when a phone comes back.
+        queue_changed(queue): a song was added, removed or moved, or one left the queue to be sung. queue is the songs
+        waiting, in order: [{"qid", "song", "title", "artist", "singer"}], without anyone's id. Also sent
+        when the helper starts, and it can come again with the same queue.
         song_requested(request): someone asked for a song. request is {"song", "title", "artist", "singer", "by",
         "notes": {field: text}}, with what they filled in for this add-on's request_fields.
         ready(): the helper has started, and opensing.server and opensing.auth are set.
@@ -735,6 +742,8 @@ def host_run(name, action, values, entry):
         return False, str(e)[:300]
     except Exception as e:
         logging.warning("%s: the host's press failed: %s", addon.title, e)
+        if TRY:
+            faulted.append(f"it failed: {e!r}")
         return False, "That didn't work."
 
 
@@ -746,6 +755,8 @@ def now_run(name, entry, guest, choice):
     """A guest chose one of an add-on's buttons on the song being sung."""
     addon = loaded.get(name)
     if not addon or not addon._now or choice not in addon._now["labels"]:
+        if TRY:
+            faulted.append(f"it has no choice {choice!r}")
         return False, "That isn't there any more."
     try:
         return True, str(addon._now["run"](entry, guest, choice) or "Done.")[:300]
@@ -753,6 +764,8 @@ def now_run(name, entry, guest, choice):
         return False, str(e)[:300]
     except Exception as e:
         logging.warning("%s: a guest's choice on the song failed: %s", addon.title, e)
+        if TRY:
+            faulted.append(f"it failed: {e!r}")
         return False, "That didn't work."
 
 
@@ -771,6 +784,8 @@ def queue_run(name, entry, guest):
         return False, str(e)[:300]
     except Exception as e:
         logging.warning("%s: a guest's press on the queue failed: %s", addon.title, e)
+        if TRY:
+            faulted.append(f"it failed: {e!r}")
         return False, "That didn't work."
 
 
@@ -816,10 +831,13 @@ def guest_run(name, action, values, guest):
         return False, str(e)[:300]
     except Exception as e:
         logging.warning("%s: a guest's %s failed: %s", addon.title, action, e)
+        if TRY:
+            faulted.append(f"it failed: {e!r}")
         return False, "That didn't work."
 
 
 TRY = False  # under `try`, what would be shown is printed and nothing waits
+faulted = []  # under `try`, a press that failed or was never there, as opposed to a refusal with opensing.Problem
 
 
 def worn():
@@ -867,7 +885,7 @@ def emit(event, *args):
     for a in loaded.values():
         for function in a._handlers.get(event, []):
             try:
-                function(*args)
+                function(*copy.deepcopy(args))  # a copy each, so one add-on changing what it was given can't change it for the next
             except Exception as e:
                 logging.warning("%s: %s failed: %s", a.title, event, e)
 
@@ -1037,22 +1055,56 @@ def hear_effect(effect, rate, block, np):
     return {"lines": lines, "faults": faults}
 
 
-def try_out(folder, what=None, arg=None):
+def try_steps(folder, words):
+    """Tries several things in one go, split by --then:  event singer_joined singer=Ann --then queue as=Bob
+    They run in order on the add-on loaded once, so what it keeps carries over, as at a party. One step is try_out."""
+    steps = [[]]
+    for w in words:
+        steps.append([]) if w == "--then" else steps[-1].append(w)
+    if len(steps) == 1:
+        return try_out(folder, words[0] if words else None, words[1:])
+    if not all(steps):
+        return ["Each step needs something to try: --then goes between two steps, not at either end or twice."], False
+    out, right = [], True
+    try:
+        for n, step in enumerate(steps, 1):
+            faulted.clear()
+            # The heading never shows a value, as one may be a password: field=••• and {…} for a whole JSON argument.
+            shown = ["{…}" if w.lstrip().startswith(("{", "[")) else w.split("=")[0] + "=•••" if "=" in w else w for w in step]
+            lines = []  # what the step printed before any failure is kept
+            try:
+                lines, ok = try_out(folder, step[0], step[1:], again=n > 1, out=lines)
+            except Exception as e:  # the next steps still run
+                lines, ok = lines + [f"WRONG: it failed: {e!r}"], False
+            if faulted:
+                lines = [x for x in lines if x != "That has the right shape."] + [f"WRONG: {fault}" for fault in faulted]
+            out += [f"Step {n}: {' '.join(shown)}"] + lines
+            right = right and ok and not faulted
+    finally:
+        for addon in loaded.values():  # so a thread it started, waiting on opensing.closed, stops
+            addon.closed = True
+    return out, right
+
+
+def try_out(folder, what=None, arg=None, again=False, out=None):
     """Loads the add-on in a folder and tries one thing, checking the answer's shape. For building an add-on without
-    the app: nothing here needs OpenSing to be running. Returns the lines to print; the last says whether it's right."""
+    the app: nothing here needs OpenSing to be running. Returns the lines to print; the last says whether it's right.
+    again=True goes on with the add-on as an earlier try left it, instead of loading it afresh. out: a list to print
+    into, so what was printed before a failure can still be shown."""
     folder = Path(folder).resolve()
     sys.dont_write_bytecode = True  # no __pycache__ left in the add-on's folder
     if not (folder / "addon.json").is_file() or not (folder / "addon.py").is_file():
         return [f"{folder} isn't an add-on: it needs addon.json and addon.py"], False
-    loaded.clear()
+    if not again:
+        loaded.clear()
     logging.disable(logging.WARNING)
-    addon = load_folder(folder)
+    addon = next(iter(loaded.values()), None) if again else load_folder(folder)
     if not addon:
         return ["addon.json can't be used: it needs a \"name\" of lower-case letters, digits and hyphens"], False
     if addon.error:
         return [f"It didn't load: {addon.error}"], False
     text = arg if isinstance(arg, str) else " ".join(arg or [])  # what was typed after search, find, get or fetch
-    out, faults = [], []
+    out, faults = [] if out is None else out, []
     if importlib.util.find_spec("keyring") is None:  # OpenSing has it; a plain Python may not
         Secrets.trying = Path(tempfile.gettempdir()) / "opensing-try-secrets.json"
     # What the add-on shows and labels is printed, since nothing is there to draw it.
@@ -1087,7 +1139,7 @@ def try_out(folder, what=None, arg=None):
         out.append("Try: " + ", ".join((["search <text>", "get <id>"] if addon._source else []) + (["find <text>", "fetch <id>"] if addon._store else [])
                                         + (["guest", "guest <action> field=value [as=Name]"] if addon._guest else []) + (["host", "host <action> field=value"] if addon._host_card else []) \
             + (["now <choice> [singer=Name] [qid=2] [as=Name]"] if addon._now else []) + (["queue [singer=Name] [qid=2] [as=Name]"] if addon._queue else []) \
-            + (["host-button [singer=Name] [qid=2]"] if addon._host_button else []) + [f"event {e} [singer=Name] [qid=2]" for e in addon._handlers] + (["look"] if addon._looks else []) + (["make <audio file>"] if addon._makers else []) + (["read <file>"] if addon._formats else []) + (["lyrics <audio file>"] if addon._lyrics else []) + (["effect"] if addon._effects else []) + (["card"] + [f"{a} [field=value ...]" for a in actions] if addon._card else [])))
+            + (["host-button [singer=Name] [qid=2]"] if addon._host_button else []) + [f"event {e} [singer=Name] " + ("[songs=3]" if e == "queue_changed" else "[qid=2]") for e in addon._handlers] + (["look"] if addon._looks else []) + (["make <audio file>"] if addon._makers else []) + (["read <file>"] if addon._formats else []) + (["lyrics <audio file>"] if addon._lyrics else []) + (["effect"] if addon._effects else []) + (["card"] + [f"{a} [field=value ...]" for a in actions] if addon._card else [])))
     elif what in ("search", "find"):
         have = addon._source if what == "search" else addon._store
         if not have:
@@ -1160,6 +1212,11 @@ def try_out(folder, what=None, arg=None):
             data = {"song": "AAAAAAAAAAA", "title": "A Song", "artist": "An Artist", "singer": more.pop("singer", "Ann"), "by": more.pop("by", "Ann"), "notes": more}
         elif words[0] == "song_made":
             data = {"id": "AAAAAAAAAAA", "title": "A Song", "artist": "An Artist", "duration": 200, "lyrics": "aligned", **more}
+        elif words[0] == "singer_joined":
+            data = {"singer": more.get("singer", "Ann"), "singer_id": "g-" + str(more.get("singer", "Ann")).lower()}
+        elif words[0] == "queue_changed":  # songs=3: that many waiting, all for singer=
+            songs = int(more["songs"]) if str(more.get("songs", "")).isdigit() else 2
+            data = [{**entry, "qid": n, "singer": more.get("singer", entry["singer"])} for n in range(1, songs + 1)]
         else:
             data = {**entry, "singer_id": "g-" + str(more.get("singer", entry["singer"])).lower(), **({"how": "sung"} if words[0] == "song_ended" else {}), **more}
         for function in addon._handlers[words[0]]:
@@ -1340,6 +1397,41 @@ def check():
         assert try_out(tremolo, "save", ["speed=8"])[0][0].startswith("Saved.")
         assert loaded["tremolo"].settings.get("speed") == 8.0 and report()["tremolo"]["fields"][0]["kind"] == "slider"
         assert effects()[0]["id"] == "fx-tremolo" and presets() == {"Wobbly": {"rev": 20, "fx-tremolo": 60}}
+        # Two more events: bananas for each new singer, and a count of the songs waiting.
+        banana = example.parent.parent.parent / "addons" / "banana-welcome"
+        lines, ok = try_out(banana, "event", ["singer_joined", "singer=Ann"])
+        assert ok and lines[0] == "burst('🍌', by='Ann', where='across')" and lines[1].startswith("singer_joined was sent"), lines
+        assert try_out(banana, "event", ["queue_changed", "songs=1"])[0][0] == "show('tv'): 🍌 1 song in the bunch"
+        assert try_out(banana, "event", ["queue_changed", "songs=0"])[0][0].strip() == "show('tv'):", "an empty queue takes the count away"
+        lines, ok = try_steps(banana, ["event", "singer_joined", "singer=Bob", "--then", "event", "queue_changed", "songs=2"])  # a party moment
+        assert ok and lines[0] == "Step 1: event singer_joined singer=•••" and lines[1] == "burst('🍌', by='Bob', where='across')", lines
+        assert "Step 2: event queue_changed songs=•••" in lines and "show('tv'): 🍌 2 songs in the bunch" in lines, lines
+        # Steps: no value is shown, a choice that isn't there or a press that crashes is wrong, and the rest still run.
+        (tmp / "addons" / "steps").mkdir()
+        (tmp / "addons" / "steps" / "addon.json").write_text('{"name": "steps", "api": 1}')
+        (tmp / "addons" / "steps" / "addon.py").write_text(
+            "def setup(o):\n"
+            "    o.card('', [{'name': 'pass', 'label': 'Pass', 'kind': 'secret'}], [{'name': 'save', 'label': 'Save', 'run': lambda v: 'Saved.'}])\n"
+            "    o.now_buttons(['1'], lambda entry, guest, choice: 1 / 0)\n"
+            "    o.on('song_ended', lambda entry: (o.show('tv', 'Ending'), 1 / 0))\n"
+            "    o.on('song_started', lambda entry: None)\n")
+        steps = tmp / "addons" / "steps"
+        lines, ok = try_steps(steps, ["save", "pass=dummy-pass", "note=hi", "--then", "save", '{"pass": "dummy-pass"}', "--then", "card"])
+        assert ok and lines[0] == "Step 1: save pass=••• note=•••" and "Step 2: save {…}" in lines and "dummy-pass" not in "\n".join(lines), lines
+        (tmp / "addons" / "unset").mkdir()
+        (tmp / "addons" / "unset" / "addon.json").write_text('{"name": "unset", "api": 1}')
+        (tmp / "addons" / "unset" / "addon.py").write_text("def setup(o):\n    raise RuntimeError('no')\n")
+        lines, ok = try_steps(tmp / "addons" / "unset", ["save", "pass=dummy-pass", "--then", "card"])
+        assert not ok and lines[0] == "Step 1: save pass=•••" and "dummy-pass" not in "\n".join(lines), lines
+        lines, ok = try_steps(steps, ["now", "bogus", "--then", "event", "song_started"])
+        assert not ok and "WRONG: it has no choice 'bogus'" in lines and "Step 2: event song_started" in lines, lines
+        lines, ok = try_steps(steps, ["now", "1", "--then", "event", "song_ended", "--then", "event", "song_started"])
+        assert not ok and "WRONG: it failed: ZeroDivisionError('division by zero')" in lines and lines[-1] == "That has the right shape.", lines
+        assert len([x for x in lines if "ZeroDivisionError" in x]) == 2 and loaded["steps"].closed, lines
+        ended = lines.index("Step 2: event song_ended")
+        assert lines[ended + 1:ended + 3] == ["show('tv'): Ending", "WRONG: it failed: ZeroDivisionError('division by zero')"], lines
+        empty = try_steps(steps, ["card", "--then"])
+        assert not empty[1] and empty == try_steps(steps, ["--then", "card"]) == try_steps(steps, ["card", "--then", "--then", "card"]), empty
         # The third: a file type, a place to find lyrics and a last step, around .lrc files.
         import shutil
         lrc = example.parent.parent.parent / "addons" / "lrc-songs"
@@ -1445,6 +1537,9 @@ def check():
         assert queue_buttons() == [{"id": "votes", "label": "Vote"}]
         assert queue_run("votes", entry, {"name": "Ann"}) == (True, "Voted for Nonna") and queue_run("votes", entry, {"name": "Bob"})[0]
         assert queue_run("votes", entry, {"name": "Ann"}) == (False, "You voted for this one already.")
+        lines = try_steps(tmp / "addons" / "votes", ["queue", "as=Ann", "--then", "queue", "as=Ann"])[0]  # what it keeps carries over between steps
+        assert "It answered: Voted for Ann" in lines and lines[-2:] == ["It refused, in its own words: You voted for this one already.", "That has the right shape."], lines
+        outbox = sent.append
         assert sent == [{"type": "label", "addon": "votes", "qid": 7, "text": "1 vote"}, {"type": "label", "addon": "votes", "qid": 7, "text": "2 votes"}]
         # For the host: a button on each song, a card on the Live tab, and words for everybody.
         sent.clear()
@@ -1467,6 +1562,9 @@ def check():
             assert try_out(fresh, *args)[1], args
         try:
             import numpy
+        except ImportError:
+            numpy = None  # this Python has no numpy: the effect itself is checked where the voice mix runs
+        if numpy and "--quick" not in sys.argv:  # effects are timed: by hand only, as a busy computer can be too slow
             assert try_out(fresh, "effect")[1], "the template's effect"
             lines, ok = try_out(tremolo, "effect", "tremolo")
             assert ok and "of the time a block lasts" in lines[0] and "it changes the sound by" in lines[1] and "Listen:" in lines[2], lines
@@ -1475,8 +1573,6 @@ def check():
             (tmp / "addons" / "idle" / "addon.py").write_text("def setup(o):\n    o.effect('idle', 'Idle', lambda rate: lambda x, amount: x)\n")
             lines, ok = try_out(tmp / "addons" / "idle", "effect")
             assert not ok and "so it does nothing" in "\n".join(lines), lines
-        except ImportError:
-            pass  # this Python has no numpy: the effect itself is checked where the voice mix runs
     print("addons.py: ok")
 
 
@@ -1495,7 +1591,7 @@ if __name__ == "__main__":
         print("\n".join(lines))
         raise SystemExit(0 if right else 1)
     if sys.argv[1:2] == ["try"]:
-        lines, right = try_out(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None, sys.argv[4:])
+        lines, right = try_steps(sys.argv[2], sys.argv[3:])
         print("\n".join(lines))
         raise SystemExit(0 if right else 1)
     try:

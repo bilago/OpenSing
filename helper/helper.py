@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
@@ -39,6 +40,7 @@ def graphics_card():
 SERVER = os.environ.get("OPENSING_URL", "http://127.0.0.1:8787").rstrip("/")
 PARTS = ("backing.m4a", "lead.m4a", "lyrics.json")
 OPTIONAL = ("bvox.m4a", "lead1.m4a", "lead2.m4a")  # backing vocals and split duet tracks
+IN_ORDER = ThreadPoolExecutor(1)  # add-ons' handlers for events whose order matters, one at a time
 
 
 def host_key():
@@ -109,12 +111,20 @@ def run_job(job, progress):
             return {"type": "done", "id": song, **ready}
         progress("Getting the audio")
         used_source = False
-        if again:
+        if again and job.get("video") and not str(song).startswith("f") and addons.sources():
+            original, info = addons.sources()[0]["get"](song, folder)
+            used_source = True
+        elif again:
             try:
                 original, info = get(song, "original", folder / "original.bin"), None
-            except requests.HTTPError:  # it came from an add-on's store without it: the store may still have it
+            except requests.HTTPError:  # it came from an add-on's store without it: the store may still have it, or re-download from source
                 original = addons.original(song, folder)
-                if not original:
+                if original:
+                    info = None
+                elif not str(song).startswith("f") and addons.sources():
+                    original, info = addons.sources()[0]["get"](song, folder)
+                    used_source = True
+                else:
                     raise make.SongError("Its original recording isn't kept here, so it can't be made again") from None
         elif local:  # a song from the music folder: made from the file itself, which is only read
             original, info = local, None
@@ -140,13 +150,19 @@ def run_job(job, progress):
                 raise make.SongError(f"{maker['label']} didn't hand back a whole song")
             done["stats"] = {**(done.get("stats") or {}), "maker": make.MAKER}
         else:
-            done = make.make(folder, progress, original, info, **names, overlap=job.get("overlap"), two_pass=bool(job.get("twoPass")), duet=bool(job.get("duet")))
+            done = make.make(folder, progress, original, info, **names, overlap=job.get("overlap"), two_pass=bool(job.get("twoPass")), duet=job.get("duet"), duet_lookup=bool(job.get("duetLookup")))
             done["stats"] = {**(done.get("stats") or {}), "maker": make.MAKER}  # which generation of making made it
         if used_source:
             done["stats"] = {**(done.get("stats") or {}), "source": "youtube"}
         src_ext = (local.suffix if local else Path(original).suffix).lstrip(".").upper()
         if src_ext and src_ext != "BIN":
             done["stats"] = {**(done.get("stats") or {}), "ext": src_ext}
+        ct, ca, extracted_brand = library.extract_brand(done.get("title", ""), done.get("artist", ""))
+        if ct:
+            done["title"], done["artist"] = ct, ca
+        brand = (library.brand_of(job.get("folder"), song) if local else "") or extracted_brand
+        if brand:
+            done["stats"] = {**(done.get("stats") or {}), "brand": brand}
         # Add-ons' last steps, on the finished files, before they are saved.
         addons.finish(folder, {"id": song, "file": str(local) if local else None, **{k: done.get(k) for k in ("title", "artist", "duration", "lyrics")}})
         for name in PARTS:
@@ -263,6 +279,8 @@ class Helper:
         self.busy = None
         self.step = None
         self.unsent = None  # a result that finished while we were offline
+        self.cancelled = set()
+        self.pending_job = None
         self.tasks = set()
 
     async def send(self, msg):
@@ -306,7 +324,7 @@ class Helper:
     async def files(self, m):
         """Admin's Add song, as the host types: songs in the music folder, found by their tags."""
         try:
-            items = await asyncio.to_thread(library.search, str(m["folder"]), str(m["q"]))
+            items = await asyncio.to_thread(library.search, str(m["folder"]), str(m["q"]), fresh=m.get("refresh", library.FRESH))
             # Then what add-ons' stores have, without the songs this computer has already.
             more = await asyncio.to_thread(addons.find, str(m["q"]))
             if more:
@@ -317,18 +335,66 @@ class Helper:
             items = None
         await self.send({"type": "files", "rid": m["rid"], "q": m["q"], "items": items})
 
+    async def browse(self, m):
+        """Paginated karaoke-book view of the music folder(s)."""
+        try:
+            data = await asyncio.to_thread(library.browse, str(m.get("folder") or ""), m.get("letter") or "", m.get("page"), m.get("sort") or "artist", fresh=m.get("refresh", library.FRESH), q=str(m.get("q") or ""))
+        except Exception as e:
+            logging.warning("Couldn't browse the music folder: %s", e)
+            data = {"total": 0, "page": 0, "pages": 1, "anchor": 0, "sort": "artist", "items": None}
+        await self.send({"type": "book", "rid": m["rid"], "letter": m.get("letter") or "", **data})
+
+    async def rescan(self, m):
+        """Force an immediate rescan of the music folder(s)."""
+        loop = asyncio.get_running_loop()
+        def progress(step, done=0, total=0):
+            asyncio.run_coroutine_threadsafe(
+                self.send({"type": "scanProgress", "rid": m["rid"], "step": step, "done": done, "total": total}),
+                loop,
+            )
+        try:
+            count = await asyncio.to_thread(library.rescan, str(m.get("folder") or ""), progress)
+        except Exception as e:
+            logging.warning("Couldn't rescan the music folder: %s", e)
+            count = None
+        await self.send({
+            "type": "rescanned",
+            "rid": m["rid"],
+            "count": count,
+            **({"added": library._index.get("added", 0), "removed": library._index.get("removed", 0)} if count is not None else {}),
+        })
+
+    async def edit_song(self, m):
+        """Update a song's title and artist in the local library index when edited in admin."""
+        try:
+            await asyncio.to_thread(library.edit, str(m.get("id") or ""), str(m.get("title") or ""), str(m.get("artist") or ""))
+        except Exception as e:
+            logging.warning("Couldn't update library song %s: %s", m.get("id"), e)
+
     async def job(self, m):
         loop = asyncio.get_running_loop()
         started = time.perf_counter()
         print(f"Making {m.get('title')}", flush=True)
 
         def progress(step):
+            if m["id"] in self.cancelled:
+                raise make.SongError("Cancelled")
             self.step = step
             asyncio.run_coroutine_threadsafe(self.send({"type": "progress", "id": m["id"], "step": step}), loop)
 
         async with self.card:
             result = await asyncio.to_thread(run_job, m, progress)
         print(f"  {result['type']} after {time.perf_counter() - started:.0f} s {result.get('error', '')}", flush=True)
+        if m["id"] in self.cancelled:
+            self.cancelled.discard(m["id"])
+            self.unsent = self.busy = self.step = None
+            if self.pending_job:
+                nxt, self.pending_job = self.pending_job, None
+                self.busy = nxt["id"]
+                self.spawn(self.job(nxt))
+            else:
+                await self.send({"type": "cancelled", "id": m["id"]})
+            return
         # Stay "busy" until the result is sent, so a reconnect doesn't make the server start this song again.
         self.unsent = result
         if await self.send(result) and self.unsent is result:
@@ -412,7 +478,8 @@ class Helper:
         wait = 1
         while True:
             try:
-                async with websockets.connect(url, max_size=64_000) as ws:
+                # No size limit, so add-ons get the whole queue however long.
+                async with websockets.connect(url, max_size=None) as ws:
                     await ws.send(json.dumps({"type": "hello", "role": "helper", "key": KEY, "busy": self.busy,
                                               "gpu": GPU, "maker": make.MAKER, "search": "on" if addons.sources() else "", "stores": addons.stores(),
                                               "makers": await asyncio.to_thread(addons.maker_list), "now": addons.now_buttons(),
@@ -437,8 +504,18 @@ class Helper:
                             self.spawn(self.search(m))
                         elif m["type"] == "files":
                             self.spawn(self.files(m))
+                        elif m["type"] == "browse":
+                            self.spawn(self.browse(m))
+                        elif m["type"] == "rescan":
+                            self.spawn(self.rescan(m))
+                        elif m["type"] == "editSong":
+                            self.spawn(self.edit_song(m))
                         elif m["type"] == "event" and m.get("name") in ("song_started", "song_ended"):  # from the party
                             self.spawn(asyncio.to_thread(addons.emit, m["name"], m.get("data") or {}))
+                        elif m["type"] == "event" and m.get("name") in ("singer_joined", "queue_changed", "party_started"):
+                            # One after another, in the order they came: the newest queue is the one heard last, and a
+                            # new party can't overtake someone joining it.
+                            asyncio.get_running_loop().run_in_executor(IN_ORDER, addons.emit, m["name"], *([] if m["name"] == "party_started" else [m.get("data")]))
                         elif m["type"] == "event" and m.get("name") == "song_removed":
                             _saved["ids"].discard((m.get("data") or {}).get("id"))
                             self.spawn(asyncio.to_thread(addons.emit, "song_removed", m.get("data") or {}))
@@ -447,16 +524,24 @@ class Helper:
                             addons.lists_now = data.get("lists") or []
                             if not data.get("hello"):  # at hello it is only so opensing.lists() is right
                                 self.spawn(asyncio.to_thread(addons.emit, "lists_changed", addons.lists_now))
-                        elif m["type"] == "event" and m.get("name") == "party_started":
-                            self.spawn(asyncio.to_thread(addons.emit, "party_started"))
                         elif m["type"] == "requested":  # a guest asked for a song: add-ons that listen are told
                             self.spawn(asyncio.to_thread(addons.requested, m.get("request") or {}))
                         elif m["type"] == "guest":  # a guest pressed a button on an add-on's card
                             self.spawn(self.guest(m))
-                        elif m["type"] == "job" and (not self.busy or self.unsent):
-                            # A job that arrives while a result is being sent means the server has that result.
-                            self.unsent, self.step, self.busy = None, None, m["id"]
-                            self.spawn(self.job(m))
+                        elif m["type"] == "job":
+                            if not self.busy or self.unsent:
+                                # A job that arrives while a result is being sent means the server has that result.
+                                self.unsent, self.step, self.busy = None, None, m["id"]
+                                self.pending_job = None
+                                self.cancelled.discard(m["id"])
+                                self.spawn(self.job(m))
+                            elif self.busy in self.cancelled:
+                                self.pending_job = m
+                        elif m["type"] == "cancel":
+                            if m.get("id") == self.busy:
+                                self.cancelled.add(m["id"])
+                            if self.pending_job and self.pending_job.get("id") == m.get("id"):
+                                self.pending_job = None
                         elif m["type"] == "reload":  # the app changed an add-on
                             if not self.busy:
                                 # A fresh helper (start.mjs starts it again) loads the add-ons as they are now, and
@@ -515,14 +600,67 @@ def clean_yt_meta(info, fallback_id=""):
     return title[:150], artist[:100]
 
 
-def next_bg_track(playlist_url, nonce=""):
-    """Return (Path, title, artist) for the next audio track in a YouTube playlist, cached per request nonce."""
+BG_AUDIO_EXTS = {".mp3", ".m4a", ".ogg", ".wav", ".flac", ".aac", ".opus"}
+
+
+def _read_local_bg_meta(path):
+    """Extract (title, artist) from audio tags via ffprobe, falling back to 'Artist - Title' filename."""
+    title = artist = ""
+    try:
+        out = subprocess.run(
+            ["ffprobe", "-v", "quiet", "-print_format", "json", "-show_entries", "format_tags=title,artist", str(path)],
+            capture_output=True, text=True, timeout=5,
+        )
+        if out.returncode == 0:
+            tags = {k.lower(): v for k, v in (json.loads(out.stdout).get("format") or {}).get("tags", {}).items()}
+            title = str(tags.get("title") or "").strip()
+            artist = str(tags.get("artist") or "").strip()
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    if not title:
+        parts = re.split(r"\s+[-–—]\s+", path.stem, maxsplit=1)
+        if len(parts) == 2:
+            artist = artist or parts[0].strip()
+            title = parts[1].strip()
+        else:
+            title = path.stem.strip()
+    return title[:150], artist[:100]
+
+
+def next_bg_track(playlist_url, nonce="", shuffle=True):
+    """Return (Path, title, artist) for the next audio track from a YouTube playlist or local folder."""
+    folder = Path(playlist_url).expanduser()
+    if folder.is_dir():
+        with _bg_lock:
+            if nonce and (playlist_url, nonce) in _bg_state["tracks"]:
+                return _bg_state["tracks"][(playlist_url, nonce)]
+            if _bg_state["url"] != playlist_url or not _bg_state["ids"] or _bg_state.get("shuffle") != shuffle:
+                files = sorted(
+                    (p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in BG_AUDIO_EXTS),
+                    key=lambda p: str(p).lower(),
+                )
+                if not files:
+                    return None
+                if shuffle:
+                    random.shuffle(files)
+                _bg_state.update(url=playlist_url, ids=[str(p) for p in files], index=0, shuffle=shuffle, tracks={})
+            path = Path(_bg_state["ids"][_bg_state["index"] % len(_bg_state["ids"])])
+            _bg_state["index"] += 1
+        title, artist = _read_local_bg_meta(path)
+        result = (path, title, artist)
+        if nonce:
+            with _bg_lock:
+                _bg_state["tracks"][(playlist_url, nonce)] = result
+                if len(_bg_state["tracks"]) > 20:
+                    _bg_state["tracks"].pop(next(iter(_bg_state["tracks"])))
+        return result
+
     import yt_dlp
 
     with _bg_lock:
         if nonce and (playlist_url, nonce) in _bg_state["tracks"]:
             return _bg_state["tracks"][(playlist_url, nonce)]
-        if _bg_state["url"] != playlist_url or not _bg_state["ids"]:
+        if _bg_state["url"] != playlist_url or not _bg_state["ids"] or _bg_state.get("shuffle") != shuffle:
             opts = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "noplaylist": False, "playlistend": 50, "skip_download": True}
             with yt_dlp.YoutubeDL(opts) as ydl:
                 info = ydl.extract_info(playlist_url, download=False) or {}
@@ -530,8 +668,9 @@ def next_bg_track(playlist_url, nonce=""):
             ids = [str(e["id"]) for e in entries if e and e.get("id") and make.VIDEO_ID.fullmatch(str(e["id"]))]
             if not ids:
                 return None
-            random.shuffle(ids)
-            _bg_state.update(url=playlist_url, ids=ids, index=0, tracks={})
+            if shuffle:
+                random.shuffle(ids)
+            _bg_state.update(url=playlist_url, ids=ids, index=0, shuffle=shuffle, tracks={})
         vid = _bg_state["ids"][_bg_state["index"] % len(_bg_state["ids"])]
         _bg_state["index"] += 1
 
@@ -593,12 +732,13 @@ def start_bg_server():
                 return
             playlist_url = (qs.get("list") or [""])[0].strip()
             nonce = (qs.get("n") or [""])[0].strip()
+            shuffle = (qs.get("shuffle") or ["1"])[0] != "0"
             if not playlist_url:
                 self.send_response(400)
                 self.end_headers()
                 return
             try:
-                found = next_bg_track(playlist_url, nonce)
+                found = next_bg_track(playlist_url, nonce, shuffle=shuffle)
             except Exception as e:
                 logging.warning("Background playlist error: %s", e)
                 self.send_response(502)
@@ -611,7 +751,10 @@ def start_bg_server():
             path, title, artist = found
             data = path.read_bytes()
             total = len(data)
-            ctype = {".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".webm": "audio/webm", ".ogg": "audio/ogg"}.get(path.suffix.lower(), "application/octet-stream")
+            ctype = {
+                ".m4a": "audio/mp4", ".mp3": "audio/mpeg", ".webm": "audio/webm", ".ogg": "audio/ogg",
+                ".wav": "audio/wav", ".flac": "audio/flac", ".aac": "audio/aac", ".opus": "audio/opus",
+            }.get(path.suffix.lower(), "application/octet-stream")
             meta_headers = [("X-Bg-Title", quote(title)), ("X-Bg-Artist", quote(artist))]
             rng = self.headers.get("Range")
             if rng and rng.startswith("bytes="):

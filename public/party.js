@@ -86,10 +86,13 @@ export function unlock(form, key, start) {
 // Ignores capitals, accents and apostrophes, so "perche" finds "perché".
 const plain = (s) => s.normalize('NFD').replace(/[\p{M}'’]/gu, '').toLowerCase();
 
-// The songs with every word in their title or artist. Accents and capitals don't matter.
+const KIND_LABEL = { cdg: 'CDG', 'yt-karaoke': 'YT Karaoke', 'yt-generated': 'YT Generated', video: 'Video', generated: 'Generated', yt: 'YT', local: 'Local' };
+const tagWords = (t) => (t ? [KIND_LABEL[t.kind] ?? t.kind, t.source === 'youtube' ? 'youtube' : '', t.brand, t.duet ? 'duet' : ''].filter(Boolean).join(' ') : '');
+
+// The songs with every word in their title, artist, or tags. Accents and capitals don't matter.
 export function matching(songs, text) {
   const words = plain(text).split(/\s+/).filter(Boolean);
-  return songs.filter((s) => words.every((w) => plain(`${s.title} ${s.artist}`).includes(w)));
+  return songs.filter((s) => words.every((w) => plain(`${s.title} ${s.artist} ${tagWords(s.tags)}`).includes(w)));
 }
 
 // External search results, without the saved songs already listed above them.
@@ -142,7 +145,7 @@ export function songList({ input, chips, list, row, failed, auth, filters = null
   }
   async function load() {
     try {
-      const songs = await fetch('/api/songs', { headers: auth() });
+      const songs = await fetch('/api/songs', { headers: auth(), cache: 'no-store' });
       if (!songs.ok) throw new Error();
       all.songs = (await songs.json()).sort((a, b) => a.title.localeCompare(b.title));
       show();

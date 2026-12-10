@@ -7,12 +7,24 @@ export const WIDTH = 300, HEIGHT = 216, PER_SECOND = 300;
 export function cdg(bytes) {
   const screen = new Uint8Array(WIDTH * HEIGHT); // each pixel's colour number
   const colours = new Uint8Array(16 * 3);
+  const palette32 = new Uint32Array(16);
   const image = new Uint8ClampedArray(WIDTH * HEIGHT * 4);
+  const image32 = new Uint32Array(image.buffer);
+  const isLE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
   let done = 0, offX = 0, offY = 0, changed = true;
+
+  function syncPalette() {
+    for (let i = 0; i < 16; i++) {
+      const c = i * 3, r = colours[c], g = colours[c + 1], b = colours[c + 2];
+      palette32[i] = isLE ? (0xff000000 | (b << 16) | (g << 8) | r) : ((r << 24) | (g << 16) | (b << 8) | 0xff);
+    }
+  }
+  syncPalette();
 
   function reset() {
     screen.fill(0);
     colours.fill(0);
+    syncPalette();
     done = offX = offY = 0;
     changed = true;
   }
@@ -58,6 +70,7 @@ export function cdg(bytes) {
         const a = d[i * 2] & 63, b = d[i * 2 + 1] & 63;
         colours.set([(a >> 2) * 17, (((a & 3) << 2) | (b >> 4)) * 17, (b & 15) * 17], ((what === 31 ? 8 : 0) + i) * 3);
       }
+      syncPalette();
     } else return;
     changed = true;
   }
@@ -69,13 +82,12 @@ export function cdg(bytes) {
     for (; done < upTo; done++) run(done * 24);
     if (!changed) return null;
     changed = false;
-    for (let y = 0; y < HEIGHT; y++) {
-      for (let x = 0; x < WIDTH; x++) {
-        const c = screen[((y + offY) % HEIGHT) * WIDTH + ((x + offX) % WIDTH)] * 3, i = (y * WIDTH + x) * 4;
-        image[i] = colours[c];
-        image[i + 1] = colours[c + 1];
-        image[i + 2] = colours[c + 2];
-        image[i + 3] = 255;
+    if (!offX && !offY) {
+      for (let i = 0, n = WIDTH * HEIGHT; i < n; i++) image32[i] = palette32[screen[i]];
+    } else {
+      for (let y = 0; y < HEIGHT; y++) {
+        const sy = ((y + offY) % HEIGHT) * WIDTH, dy = y * WIDTH;
+        for (let x = 0; x < WIDTH; x++) image32[dy + x] = palette32[screen[sy + ((x + offX) % WIDTH)]];
       }
     }
     return image;

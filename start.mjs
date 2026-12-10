@@ -105,6 +105,11 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 500));
 }
 
+if (process.argv.includes('--fresh') || !process.argv.includes('--no-open')) {
+  // Pause any song that was playing when OpenSing last quit, before admin/TV connects.
+  await fetch(`${local}/api/pause-on-launch`, { method: 'POST', headers: { Authorization: `Bearer ${key}` } }).catch(() => {});
+}
+
 // The server can stop answering without stopping: its runtime killed from outside (another program's clean-up, an
 // antivirus), or started again by Wrangler and deaf. Nothing would say so, and admin would wait on "Reconnecting…" for
 // ever. So it is asked every ten seconds, and after three silences in a row this stops with a code of its own (75),

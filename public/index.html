@@ -76,12 +76,23 @@
   #turn.on { background: var(--c); color: var(--ink); border-block: 3px solid #000; }
 
   #viewAdd { gap: 32px; }
+  .search-box { position: relative; display: grid; }
+  .search-box input { padding-right: 42px; }
+  #q::-webkit-search-cancel-button { display: none; }
+  #clearQ { position: absolute; right: 4px; top: 50%; translate: 0 -50%; min-width: 42px; min-height: 42px; padding: 0; background: transparent; border: 0; box-shadow: none; color: var(--ink); opacity: .75; font-size: 2rem; font-weight: 800; line-height: 1; }
+  #clearQ:hover { background: transparent; color: var(--ink); opacity: 1; }
   #go { margin-right: 4px; }
   #found { scroll-margin-top: 130px; } /* clear of whose turn it is */
   #chips { display: flex; flex-wrap: wrap; gap: 8px; }
   #chips button { min-height: 44px; padding: 6px 11px; background: transparent; color: var(--pale); border-color: var(--pale); box-shadow: none; font-size: .95rem; }
   #chips button:active { translate: none; }
   #chips button[aria-pressed="true"] { background: var(--gel); color: #000; border-color: #000; }
+  .votes { display: inline-flex; gap: 6px; flex-wrap: nowrap; align-items: center; }
+  .vote-btn { min-height: 36px; padding: 4px 10px; font-size: .9rem; }
+  .vote-btn[aria-pressed="true"] { background: var(--gel); color: #000; border-color: #000; }
+  .fav-btn { font-size: 1.35rem; line-height: 1; padding: 2px 10px; }
+  .fav-btn[aria-pressed="true"] { background: rgb(0 0 0 / .35); color: var(--gel); border-color: var(--gel); }
+  .li-acts { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 
   li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; }
   li div { min-width: 0; }
@@ -89,7 +100,15 @@
   li b { font: 750 1.15rem/1.2 var(--display); }
   li span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* some songs credit a whole cast */
   li small { font-size: .9rem; }
-  #songs li:not(.note), #results li, #files li, #historyList li:not(.note) { padding: 14px 4px 14px 0; border-top: 2px solid color-mix(in srgb, var(--pale) 28%, transparent); }
+  #songs li:not(.note), #bookList li:not(.note), #results li, #files li, #historyList li:not(.note) { padding: 14px 4px 14px 0; border-top: 2px solid color-mix(in srgb, var(--pale) 28%, transparent); }
+  #viewBook, body:has(#viewBook:not([hidden])) :is(#nowBar, #news) { padding-right: 28px; }
+  .book-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  #bookRail { position: fixed; right: 2px; top: 50%; transform: translateY(-50%); z-index: 4; display: flex; flex-direction: column; align-items: center; padding: 6px 2px; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #bookRail span { font: 700 11px/1.25 var(--display); width: 22px; text-align: center; opacity: .7; cursor: pointer; }
+  #bookRail span.on { color: var(--gel); opacity: 1; transform: scale(1.25); }
+  #bookPop { position: fixed; right: 44px; top: 50%; transform: translateY(-50%); z-index: 5; min-width: 64px; height: 64px; padding: 0 14px; display: grid; place-items: center; border-radius: 16px; background: var(--gel); color: #000; border: 3px solid #000; box-shadow: 4px 4px 0 #000; font: 850 2rem/1 var(--display); pointer-events: none; }
+  #bookSentinel { padding: 14px 0; text-align: center; }
+  #toTop { position: fixed; top: 12px; right: 12px; z-index: 6; min-height: 40px; padding: 6px 14px; border-radius: 999px; background: var(--deep); color: var(--pale); border: 2px solid var(--pale); box-shadow: 0 2px 10px rgb(0 0 0 / .45); font-weight: 700; }
   .key-row { display: inline-flex; align-items: center; gap: 12px; }
   .key-row button { min-width: 56px; min-height: 52px; padding: 0; font-size: 1.5rem; font-weight: 700; touch-action: manipulation; flex: 0 0 auto; }
   .key-val { width: 5.5ch; min-width: 5.5ch; text-align: center; font-weight: 700; font-size: 1.25rem; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
@@ -97,6 +116,7 @@
   .key-acts button { min-width: 48px; min-height: 44px; touch-action: manipulation; }
   .key-hint { font-size: .9rem; opacity: .85; }
   li .tag { display: inline-block; padding: 1px 7px; margin-right: 6px; border-radius: 999px; font-size: .78em; font-weight: 700; letter-spacing: .02em; vertical-align: middle; background: rgb(0 0 0 / .18); border: 1.5px solid currentColor; }
+  li .tag-sung { border-color: #c084fc; color: #e9d5ff; background: rgb(168 85 247 / .18); }
   .note { display: block; }
 
   /* Full colour blocks, like Warm up on the TV. Your own songs have a border and a shadow. */
@@ -107,6 +127,8 @@
   #queue .now b { font-size: 2rem; }
   #queue small { font-weight: 600; }
   #queue button { background: transparent; box-shadow: none; }
+  #queue .li-acts { align-items: stretch; }
+  #queue .li-acts button { width: 100%; min-width: 6.5rem; text-align: center; white-space: nowrap; }
   #queue button:active { translate: none; background: #000; color: #fff; }
   #queue :focus-visible { outline-color: #000; }
 
@@ -165,13 +187,17 @@
 
   <div id="app" hidden>
     <div id="turn"><b id="turnTitle"></b><span id="turnText"></span></div>
+    <p id="limitNote" hidden style="padding:12px 14px;background:rgb(0 0 0 / .22);border:2px solid currentColor"></p>
     <p id="news" role="status" hidden></p><!-- a line from the host's add-ons, for everyone -->
     <div id="nowBar" hidden></div><!-- choices from the host's add-ons on the song being sung: a rating -->
 
     <section id="viewAdd">
       <p id="closed" hidden>The host isn’t taking requests right now. You can still look through the songs.</p>
       <form id="search">
-        <input id="q" type="search" maxlength="120" autocomplete="off" enterkeyhint="search" aria-label="Song, artist, or YouTube link" placeholder="Song, artist, or YouTube link">
+        <div class="search-box">
+          <input id="q" type="search" maxlength="120" autocomplete="off" enterkeyhint="search" aria-label="Song, artist, or YouTube link" placeholder="Song, artist, or YouTube link">
+          <button type="button" id="clearQ" aria-label="Clear search" hidden>×</button>
+        </div>
       </form>
       <section><h2 id="songsTitle">Ready to sing</h2><div id="chips" role="group" aria-label="Song lists" hidden></div><ul id="songs"></ul></section>
       <section id="folder" hidden><h2>In the host’s music folder</h2><p>A new song takes a few minutes to make, and keeps its place in the queue.</p><ul id="files"></ul></section>
@@ -179,12 +205,38 @@
       <section id="found" hidden><h2 id="foundTitle"></h2><p>A new song takes a few minutes to make, and keeps its place in the queue.</p><ul id="results"></ul></section>
     </section>
 
+    <section id="viewBook" hidden>
+      <div class="book-head">
+        <h2>Song Book</h2>
+        <select id="bookSort" aria-label="Sort by" style="min-height:40px;padding:6px 10px;border:2px solid currentColor;border-radius:4px;background:var(--deep);color:var(--pale);font-weight:600">
+          <option value="artist">Sort: Artist</option>
+          <option value="title">Sort: Name</option>
+        </select>
+      </div>
+      <p id="bookInfo" class="key-hint"></p>
+      <div id="bookTopSentinel" class="key-hint" hidden style="padding:10px 0;text-align:center">Loading earlier…</div>
+      <ul id="bookList"></ul>
+      <div id="bookSentinel" class="key-hint" hidden>Loading more…</div>
+      <div id="bookRail" aria-label="Jump to letter"></div>
+      <div id="bookPop" hidden></div>
+    </section>
     <section id="viewQueue" hidden><ul id="queue"></ul></section>
-    <section id="viewHistory" hidden><h2>Your song history</h2><p class="key-hint">Songs you’ve sung and the key you last used.</p><ul id="historyList"></ul></section>
+    <section id="viewHistory" hidden>
+      <h2>Your song history</h2>
+      <p class="key-hint">Songs you’ve sung and the key you last used.</p>
+      <form id="historyPinForm" hidden style="display:grid;gap:10px;margin:12px 0">
+        <label for="historyPinInput" id="historyPinLabel">Enter your PIN to view history</label>
+        <input id="historyPinInput" type="password" minlength="4" maxlength="16" autocomplete="off" placeholder="4+ characters" required>
+        <p id="historyPinErr" class="key-hint" role="status"></p>
+        <button class="big" id="historyPinBtn">Unlock history</button>
+      </form>
+      <ul id="historyList"></ul>
+    </section>
     <section id="viewMore" hidden></section>
 
     <nav aria-label="View">
       <button type="button" id="tabAdd" aria-pressed="true">Add a song</button>
+      <button type="button" id="tabBook" aria-pressed="false" hidden>Song Book</button>
       <button type="button" id="tabQueue" aria-pressed="false">Queue</button>
       <button type="button" id="tabHistory" aria-pressed="false">History</button>
       <button type="button" id="tabMore" aria-pressed="false" hidden>More</button>
@@ -225,6 +277,7 @@
     </div>
   </form>
 </dialog>
+<button type="button" id="toTop" hidden aria-label="Back to top">↑ Top</button>
 <p id="status" role="status"></p>
 
 <script type="module">
@@ -235,8 +288,12 @@ const gid = store.get('gid') || [...crypto.getRandomValues(new Uint8Array(16))].
 store.set('gid', gid);
 // The session's code. The QR code on the TV carries it, so scanning fills it in.
 const codeOf = (v) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');
-const fromQr = new URLSearchParams(location.hash.slice(1)).get('code');
-if (fromQr) { store.set('code', codeOf(fromQr)); history.replaceState(null, '', location.pathname); }
+const hashParams = new URLSearchParams(location.hash.slice(1));
+const fromQr = hashParams.get('code');
+const fromGuestName = hashParams.get('name');
+if (fromQr) store.set('code', codeOf(fromQr));
+if (fromGuestName) store.set('name', fromGuestName.trim().slice(0, 24));
+if (fromQr || fromGuestName) history.replaceState(null, '', location.pathname);
 
 let letIn = false; // has the server let this connection in yet
 let party, name = store.get('name') || '', state = { queue: [], pending: [], current: null, helper: false }, searching, sayTimer, asked = '', pendingAdd = null;
@@ -248,9 +305,17 @@ let colour = /^[0-5]$/.test(store.get('colour')) ? Number(store.get('colour')) :
 
 // Messages go inside the window when it's open, because it covers the page.
 const place = () => ($('ask').open ? $('ask') : document.body).append($('status'));
-$('ask').onclose = () => {
+const askLabel = () => { $('askGo').textContent = state.requests === 'ask' ? 'Ask the host' : 'Add song'; };
+const waiting = 'Reconnecting… your song will be added automatically.';
+const dropAdd = () => {
   pendingAdd = null;
   $('askGo').disabled = false;
+  askLabel();
+  if ($('status').textContent === waiting) say(letIn ? '' : 'Reconnecting…', true);
+};
+$('ask').oncancel = dropAdd;
+$('ask').onclose = () => {
+  dropAdd();
   place();
 };
 function say(text, keep) {
@@ -364,8 +429,8 @@ function ask(song, initialKey = null) {
     e.preventDefault();
     const { who, colour, key } = $('askForm').elements;
     const notes = Object.fromEntries([...$('askMore').querySelectorAll('[data-note]')].map((b) => [b.dataset.note, b.value]));
-    const payload = { type: 'add', id: song.id, title: song.title, artist: song.artist, ext: song.ext, name: who.value.trim(), colour: Number(colour.value), key: Number(key.value), duet: $('askDuet').checked, partner: $('askPartner').value.trim(), notes };
-    if (party?.send(payload)) {
+    const payload = { type: 'add', id: song.id, title: song.title, artist: song.artist, duration: song.duration, ext: song.ext, brand: song.brand, name: who.value.trim(), colour: Number(colour.value), key: Number(key.value), duet: $('askDuet').checked, partner: $('askPartner').value.trim(), notes };
+    if (letIn && party?.send(payload)) {
       pendingAdd = null;
       $('ask').close();
       return;
@@ -373,27 +438,88 @@ function ask(song, initialKey = null) {
     pendingAdd = payload;
     $('askGo').disabled = true;
     $('askGo').textContent = 'Reconnecting…';
-    say('Reconnecting… your song will be added automatically.', true);
+    say(waiting, true);
     party?.reconnect?.();
   };
   $('ask').showModal();
 }
-$('askCancel').onclick = () => $('ask').close();
+$('askCancel').onclick = () => { dropAdd(); $('ask').close(); };
 $('askName').onfocus = () => $('askName').select(); // typing replaces the name
 
-function appendTags(sm, tag) {
-  if (!tag) return;
-  for (const p of String(tag).match(/\[[^\]]+\]/g) || [String(tag)]) {
-    sm.append(el('span', p.replace(/^\[|\]$/g, '').replace(/-/g, ' '), 'tag'));
+const KIND_LABEL = { cdg: 'CDG', 'yt-karaoke': 'YT Karaoke', 'yt-generated': 'YT Generated', video: 'Video', generated: 'Generated', yt: 'YT', local: 'Local' };
+function appendTags(sm, tags, songId = '') {
+  if (tags) {
+    if (tags.kind) sm.append(el('span', KIND_LABEL[tags.kind] ?? tags.kind, 'tag'));
+    if (tags.brand) sm.append(el('span', tags.brand, 'tag'));
+    if (tags.duet) sm.append(el('span', 'Duet', 'tag'));
   }
+  if (songId && (state?.sung ?? []).includes(songId)) {
+    const b = el('span', '🔁 Sung', 'tag tag-sung');
+    b.title = 'Already sung this session';
+    sm.append(b);
+  }
+}
+
+function castVote(songId, v) {
+  if (!party) return;
+  const s = saved.songs.find((x) => x.id === songId);
+  const myVotes = (state.myVotes ??= {});
+  const prev = myVotes[songId] || 0;
+  const next = v === prev ? 0 : v;
+  myVotes[songId] = next;
+  if (s) {
+    s.up = Math.max(0, (s.up || 0) + (next === 1 ? 1 : 0) - (prev === 1 ? 1 : 0));
+    s.down = Math.max(0, (s.down || 0) + (next === -1 ? 1 : 0) - (prev === -1 ? 1 : 0));
+  }
+  if (!party.send({ type: 'voteSong', id: songId, v })) offline();
+  saved.show();
+  show();
+  showHistory();
+  refreshBookRows();
+}
+function toggleFav(songId) {
+  if (!party) return;
+  const favs = (state.myFavs ??= []);
+  const i = favs.indexOf(songId);
+  if (i >= 0) favs.splice(i, 1); else favs.push(songId);
+  if (!party.send({ type: 'favSong', id: songId })) offline();
+  saved.show();
+  show();
+  showHistory();
+  refreshBookRows();
+}
+function voteButtons(songId, title = '', fallback = null) {
+  const s = saved.songs.find((x) => x.id === songId) ?? fallback;
+  const myV = state?.myVotes?.[songId] || 0;
+  const fav = (state?.myFavs ?? []).includes(songId);
+  const favBtn = button(fav ? '★' : '☆', () => toggleFav(songId), `${fav ? 'Remove favorite' : 'Favorite'}: ${title}`);
+  const upBtn = button(`👍${s?.up ? ` ${s.up}` : ''}`, () => castVote(songId, 1), `Good version: ${title}`);
+  const dnBtn = button(`👎${s?.down ? ` ${s.down}` : ''}`, () => castVote(songId, -1), `Bad version: ${title}`);
+  favBtn.className = 'vote-btn fav-btn';
+  upBtn.className = 'vote-btn';
+  dnBtn.className = 'vote-btn';
+  favBtn.setAttribute('aria-pressed', fav);
+  upBtn.setAttribute('aria-pressed', myV === 1);
+  dnBtn.setAttribute('aria-pressed', myV === -1);
+  const votes = el('div', null, 'votes');
+  votes.append(favBtn, upBtn, dnBtn);
+  return votes;
 }
 
 function row(song, detail, label) {
   const li = el('li'), text = el('div'), sm = el('small');
-  appendTags(sm, song.tag);
+  appendTags(sm, song.tags, song.id);
   sm.append(detail);
   text.append(el('b', song.title), el('span', song.artist), sm);
-  li.append(text, button(label, () => ask(song), `${label}: ${song.title}`));
+  const denied = state?.repeats === 'deny' && (state?.sung ?? []).includes(song.id);
+  const atLimit = (state?.maxPerSinger ?? 0) > 0 && (state?.myQueued ?? 0) >= state.maxPerSinger;
+  const addBtn = button(denied ? 'Already sung' : atLimit ? 'Queue full' : label, () => ask(song), `${label}: ${song.title}`);
+  if (denied || atLimit) addBtn.disabled = true;
+  const acts = [addBtn];
+  if (/^[\w-]{11}$/.test(song.id || '')) acts.push(voteButtons(song.id, song.title, song));
+  const box = el('div', null, 'li-acts');
+  box.append(...acts);
+  li.append(text, box);
   return li;
 }
 
@@ -401,9 +527,10 @@ const saved = songList({
   input: $('q'), chips: $('chips'), list: $('songs'), failed: (text) => say(text, true),
   auth: () => ({ 'X-Session-Code': store.get('code') || '' }),
   filters: [
-    { id: 'yt', name: 'YouTube', test: (s) => /\[YT/i.test(s.tag || '') },
-    { id: 'cdg', name: 'CDG', test: (s) => /\[CDG\]/i.test(s.tag || '') },
-    { id: 'duet', name: 'Duet', test: (s) => /\[Duet\]/i.test(s.tag || '') },
+    { id: 'fav', name: '★ Favorites', test: (s) => (state?.myFavs ?? []).includes(s.id) },
+    { id: 'yt', name: 'YouTube', test: (s) => s.tags?.source === 'youtube' },
+    { id: 'cdg', name: 'CDG', test: (s) => s.tags?.kind === 'cdg' },
+    { id: 'duet', name: 'Duet', test: (s) => !!s.tags?.duet },
   ],
   row: (s) => row(s, `${mins(s.duration)}${s.lyrics === 'none' ? ', no lyrics' : ''}`, 'Add'),
 });
@@ -417,6 +544,7 @@ function endSearch() {
 }
 
 function type() { // the search has changed, so the external results no longer match it
+  $('clearQ').hidden = !$('q').value;
   const q = $('q').value.trim();
   if (searching) say('');
   endSearch();
@@ -424,23 +552,39 @@ function type() { // the search has changed, so the external results no longer m
   $('results').replaceChildren();
   $('songsTitle').textContent = q ? 'In the database' : 'Ready to sing';
   const isYt = YT_URL.test(q);
+  $('songs').closest('section').hidden = isYt;
+  if (isYt) $('search').after($('go'));
+  else $('folder').after($('go'));
+  $('go').className = isYt ? 'big' : '';
   $('go').hidden = q.length < 2 || (!isYt && !state?.external); // YouTube links always work; general search is the host's secret
   // The host's music folder, searched as they type.
   clearTimeout(filesTimer);
-  if (q.length < 2 || !state?.folder) return showFiles(null);
+  if (isYt || q.length < 2 || !state?.folder) return showFiles(null);
   filesTimer = setTimeout(() => party.send({ type: 'files', q }), 250);
 }
 let filesTimer;
 function showFiles(m) {
   const q = $('q').value.trim();
   if (m && m.q !== q) return; // the search has changed since
+  if (YT_URL.test(q)) { $('folder').hidden = true; return; }
   const items = m?.items ?? [], have = new Set(saved.songs.map((s) => s.id));
   $('folder').hidden = !m;
   $('files').replaceChildren(...(items.length
-    ? items.map((s) => row(s, have.has(s.id) ? `${mins(s.duration)}, saved` : mins(s.duration), have.has(s.id) ? 'Add' : 'Make it'))
+    ? items.map((s) => row({ ...s, tags: s.tags ?? { ...(s.kind && { kind: s.kind }), ...(s.brand && { brand: s.brand }) } }, have.has(s.id) ? `${mins(s.duration)}, saved` : mins(s.duration), have.has(s.id) ? 'Add' : 'Make it'))
     : [Object.assign(document.createElement('li'), { className: 'note', textContent: m?.items ? 'No songs in the music folder match.' : 'The host’s music folder can’t be read right now.' })]));
 }
 $('q').addEventListener('input', type);
+$('clearQ').onclick = () => {
+  $('q').value = '';
+  $('q').dispatchEvent(new Event('input', { bubbles: true }));
+  $('q').focus();
+};
+
+async function loadCatalogue() {
+  await saved.load();
+  if (state) show();
+  showHistory();
+}
 
 function receive(m) {
   if (m.type === 'burst') {
@@ -452,8 +596,18 @@ function receive(m) {
   }
   if (m.type === 'state') {
     if (moreGels(m.gels)) colourBoxes();
-    if (!letIn) { letIn = true; saved.load(); }
+    const prevVotes = JSON.stringify(state?.myVotes ?? {});
+    const prevFavs = JSON.stringify(state?.myFavs ?? []);
+    const prevSung = JSON.stringify(state?.sung ?? []);
+    const prevRepeats = state?.repeats;
+    const prevLimit = `${state?.maxPerSinger ?? 0}:${state?.myQueued ?? 0}`;
+    if (!letIn) { letIn = true; loadCatalogue(); }
     state = m;
+    if (JSON.stringify(m.myVotes ?? {}) !== prevVotes || JSON.stringify(m.myFavs ?? []) !== prevFavs || JSON.stringify(m.sung ?? []) !== prevSung || m.repeats !== prevRepeats || `${m.maxPerSinger ?? 0}:${m.myQueued ?? 0}` !== prevLimit) {
+      saved.show();
+      showHistory();
+      refreshBookRows();
+    }
     if (pendingAdd && party?.send(pendingAdd)) {
       pendingAdd = null;
       $('askGo').disabled = false;
@@ -482,12 +636,24 @@ function receive(m) {
     }
     $('nowBar').hidden = !bars.length;
     for (const card of m.extras ?? []) { const shown = $(`shown-${card.id}`); if (shown) shown.textContent = card.shown; } // words that change often
+    $('tabBook').hidden = !m.folder;
     saved.setLists(m.lists);
   }
-  else if (m.type === 'catalogue') saved.load();
+  else if (m.type === 'catalogue') loadCatalogue();
+  else if (m.type === 'voted') {
+    const s = saved.songs.find((x) => x.id === m.id);
+    if (s) { s.up = m.up; s.down = m.down; }
+    for (const list of bookCache.values()) {
+      const b = list.find((x) => x.id === m.id);
+      if (b) { b.up = m.up; b.down = m.down; }
+    }
+    saved.show(); show(); showHistory(); refreshBookRows();
+  }
   else if (m.type === 'myHistory') {
     myHistory = Array.isArray(m.items) ? m.items : [];
     lastKeys = m.lastKeys && typeof m.lastKeys === 'object' ? m.lastKeys : {};
+    historyState = { off: !!m.off, pinNeeded: m.pinNeeded || '', pinError: m.pinError || '' };
+    if (m.pinNeeded) historyPin = '';
     showHistory();
   }
   else if (m.type === 'added') {
@@ -502,6 +668,7 @@ function receive(m) {
   else if (m.type === 'error') say(m.text);
   else if (m.type === 'refused') say(m.text, true);
   else if (m.type === 'files') showFiles(m);
+  else if (m.type === 'book') showBook(m);
   else if (m.type === 'results') {
     if (!searching || $('q').value.trim() !== asked) return; // the search has changed since
     endSearch();
@@ -527,13 +694,17 @@ function show() {
     : pending.length ? `${pending[0].title}: the host needs to say yes` : state.requests === 'closed' ? 'The host isn’t taking requests right now.' : 'Add a song to take a turn.';
   $('tabQueue').textContent = queue.length ? `Queue (${queue.length})` : 'Queue';
   $('closed').hidden = state.requests !== 'closed';
+  const lim = state.maxPerSinger ?? 0, mineCount = state.myQueued ?? 0;
+  $('limitNote').hidden = !(lim > 0 && mineCount >= lim);
+  if (!$('limitNote').hidden) $('limitNote').textContent = `Queue limit reached (${mineCount} of ${lim} song${lim === 1 ? '' : 's'} queued). Wait for a song to finish or remove one to add more.`;
   $('askGo').textContent = state.requests === 'ask' ? 'Ask the host' : 'Add song'; // follows the host while the sheet is open
+  const myQueueIds = queue.filter((q) => q.mine).map((q) => q.qid);
   const entry = (q, detail) => {
     const li = el('li', null, `${q.mine ? 'mine' : ''} ${q === current ? 'now' : ''}`), text = el('div');
     li.style.setProperty('--c', GELS[q.colour].c);
     const keyText = q.key ? `Key ${fmtKey(q.key)}` : '';
     const sm = el('small');
-    appendTags(sm, q.tag);
+    appendTags(sm, q.tags);
     sm.append([detail, keyText, ...(q.labels ?? [])].filter(Boolean).join(' · '));
     text.append(el('b', q.singer), el('span', q.title), sm);
     li.append(text);
@@ -548,12 +719,27 @@ function show() {
       kWrap.append(kDown, kUp);
       li.append(kWrap);
     }
-    if (q.mine && q !== current) li.append(button('Remove', () => { if (!party.send({ type: 'remove', qid: q.qid })) offline(); }, `Remove ${q.title}`));
+    if (saved.songs.some((x) => x.id === q.song)) li.append(voteButtons(q.song, q.title));
+    const acts = [];
+    if (q.mine && myQueueIds.indexOf(q.qid) > 0) acts.push(button('↑ Bump', () => { if (!party.send({ type: 'bump', qid: q.qid })) offline(); }, `Move ${q.title} to the top of your queued songs`));
+    if (q.mine && (q !== current || state.rest)) acts.push(button('Remove', () => { if (!party.send({ type: 'remove', qid: q.qid })) offline(); }, `Remove ${q.title}`));
+    if (acts.length) {
+      const box = el('div', null, 'li-acts');
+      box.append(...acts);
+      li.append(box);
+    }
     return li;
   };
+  const upNext = (!current || !state.rest) ? queue.find((x) => !x.job) : null;
+  const gapSec = state.gap ?? 30;
+  let waitSec = current ? (state.curLeft || current.duration || 210) + gapSec : 0;
   const items = [
     ...(current ? [entry(current, state.rest ? 'Up next' : 'Singing now')] : []),
-    ...queue.map((q) => entry(q, status(q))),
+    ...queue.map((q) => {
+      const label = q.job ? status(q) : q === upNext ? 'Up next' : `Up In ~${Math.max(1, Math.round(waitSec / 60))} min`;
+      waitSec += (q.duration || 210) + gapSec;
+      return entry(q, label);
+    }),
     ...pending.map((q) => entry(q, 'Waiting for the host to say yes')),
   ];
   if (party && !state.helper) items.unshift(el('li', 'The host’s helper is off. Saved songs still work, and new ones will wait.', 'note'));
@@ -602,40 +788,230 @@ function showExtras() {
   }));
 }
 
+let historyState = { off: false, pinNeeded: '', pinError: '' }, historyPin = '';
+$('historyPinForm').onsubmit = (e) => {
+  e.preventDefault();
+  const pin = $('historyPinInput').value.trim();
+  if (!pin) return;
+  historyPin = pin;
+  const type = historyState.pinNeeded === 'set' ? 'setPin' : 'myHistory';
+  if (!party?.send({ type, pin })) offline();
+};
 function showHistory() {
   $('tabHistory').textContent = myHistory.length ? `History (${myHistory.length})` : 'History';
+  const need = historyState.pinNeeded;
+  $('historyPinForm').hidden = !need;
+  if (need) {
+    $('historyPinLabel').textContent = need === 'set' ? 'Set a PIN (4+ characters) to protect your history' : 'Enter your PIN to view history';
+    $('historyPinBtn').textContent = need === 'set' ? 'Set PIN' : 'Unlock history';
+    $('historyPinErr').textContent = historyState.pinError || '';
+    $('historyList').replaceChildren();
+    return;
+  }
+  if (historyState.off) {
+    $('historyList').replaceChildren(el('li', 'Song history is switched off by the host.', 'note'));
+    return;
+  }
   $('historyList').replaceChildren(...(myHistory.length
     ? myHistory.map((h) => {
         const li = el('li'), text = el('div');
         const keyInfo = `Key ${fmtKey(h.key)}`;
-        const when = h.sung_at ? String(h.sung_at).slice(0, 16).replace('T', ' ') : '';
+        let when = '';
+        if (h.sung_at) {
+          const raw = String(h.sung_at).trim();
+          const d = new Date(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(raw) ? raw.replace(' ', 'T') + 'Z' : raw);
+          when = Number.isNaN(d.getTime()) ? raw.slice(0, 16).replace('T', ' ') : d.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' });
+        }
         const sm = el('small');
-        appendTags(sm, h.tag);
-        sm.append([keyInfo, when].filter(Boolean).join(' · '));
+        sm.textContent = [keyInfo, when].filter(Boolean).join(' · ');
         text.append(el('b', h.title), el('span', h.artist || 'Unknown artist'), sm);
-        li.append(text, button('Sing again', () => ask({ id: h.song, title: h.title, artist: h.artist }, h.key), `Sing ${h.title} again in key ${fmtKey(h.key)}`));
+        if (h.tags) {
+          const tagRow = el('small');
+          tagRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px;margin-top:4px';
+          appendTags(tagRow, h.tags);
+          text.append(tagRow);
+        }
+        const acts = el('div', null, 'li-acts');
+        const again = button(h.saved === false ? 'Deleted' : 'Sing again', () => ask({ id: h.song, title: h.title, artist: h.artist }, h.key), `Sing ${h.title} again in key ${fmtKey(h.key)}`);
+        again.disabled = h.saved === false;
+        acts.append(again, ...(h.saved === false ? [] : [voteButtons(h.song, h.title)]));
+        li.append(text, acts);
         return li;
       })
     : [el('li', 'No songs sung yet under this name.', 'note')]));
 }
 
+let bookLetter = '', bookMinPage = 0, bookMaxPage = 0, bookPages = 1, bookTotal = 0, bookSort = 'artist', bookLoading = false, bookDir = 'reset', bookReq = 0, bookSettleUntil = 0;
+const bookCache = new Map(), bookJumpCache = new Map();
+const BOOK_LETTERS = ['', '#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('')];
+const bookItemRow = (s) => {
+  const li = row({ ...s, tags: s.tags ?? { ...(s.kind && { kind: s.kind }), ...(s.brand && { brand: s.brand }) } }, mins(s.duration), 'Add');
+  li.dataset.songId = s.id;
+  return li;
+};
+function refreshBookRows() {
+  for (const li of $('bookList').children) {
+    const sid = li.dataset?.songId;
+    if (!sid) continue;
+    const item = [...bookCache.values()].flat().find((x) => x.id === sid);
+    if (item) li.replaceWith(bookItemRow(item));
+  }
+}
+function markRail(letter) {
+  for (const s of $('bookRail').children) s.classList.toggle('on', s.dataset.letter === letter);
+}
+function loadBook(letter = bookLetter, page = null, sort = bookSort, dir = 'reset') {
+  bookLetter = letter;
+  bookSort = sort;
+  bookDir = dir;
+  markRail(bookLetter);
+  const jump = page === null ? bookJumpCache.get(`${sort}:${letter}`) : null;
+  const targetPage = jump ? jump.page : page;
+  const cached = targetPage !== null ? bookCache.get(`${sort}:${targetPage}`) : null;
+  if (cached) {
+    showBook({ letter, page: targetPage, pages: bookPages, anchor: jump?.anchor ?? 0, total: bookTotal, items: cached }, true);
+    return;
+  }
+  bookLoading = true;
+  bookReq++;
+  if (dir === 'reset') {
+    $('bookInfo').textContent = 'Loading…';
+    $('bookTopSentinel').hidden = $('bookSentinel').hidden = true;
+  }
+  if (!party?.send({ type: 'browse', letter: bookLetter, ...(page !== null && { page }), sort: bookSort })) {
+    bookLoading = false;
+    offline();
+  }
+}
+$('bookSort').onchange = () => loadBook(bookLetter, null, $('bookSort').value, 'reset');
+$('bookRail').append(...BOOK_LETTERS.map((l) => {
+  const s = el('span', l || 'All');
+  s.dataset.letter = l;
+  if (l === '') s.className = 'on';
+  return s;
+}));
+{
+  let scrubbing = false, picked = '';
+  const letterAt = (y) => {
+    const rect = $('bookRail').getBoundingClientRect();
+    const frac = Math.max(0, Math.min(0.999, (y - rect.top) / Math.max(1, rect.height)));
+    return BOOK_LETTERS[Math.floor(frac * BOOK_LETTERS.length)] ?? '';
+  };
+  const showPop = (l) => {
+    $('bookPop').textContent = l || 'All';
+    $('bookPop').hidden = false;
+    markRail(l);
+  };
+  $('bookRail').onpointerdown = (e) => {
+    scrubbing = true;
+    $('bookRail').setPointerCapture(e.pointerId);
+    picked = letterAt(e.clientY);
+    showPop(picked);
+  };
+  $('bookRail').onpointermove = (e) => {
+    if (!scrubbing) return;
+    const next = letterAt(e.clientY);
+    if (next !== picked) { picked = next; showPop(picked); }
+  };
+  $('bookRail').onpointerup = $('bookRail').onpointercancel = () => {
+    if (!scrubbing) return;
+    scrubbing = false;
+    $('bookPop').hidden = true;
+    loadBook(picked, null, bookSort, 'reset');
+  };
+}
+function checkBookScroll() {
+  if ($('viewBook').hidden || bookLoading || performance.now() <= bookSettleUntil) return;
+  if (bookMinPage > 0 && !$('bookTopSentinel').hidden && $('bookTopSentinel').getBoundingClientRect().bottom >= -200) {
+    loadBook(bookLetter, bookMinPage - 1, bookSort, 'up');
+  } else if (bookMaxPage + 1 < bookPages && !$('bookSentinel').hidden && $('bookSentinel').getBoundingClientRect().top <= innerHeight + 300) {
+    loadBook(bookLetter, bookMaxPage + 1, bookSort, 'down');
+  }
+}
+new IntersectionObserver(checkBookScroll, { rootMargin: '300px' }).observe($('bookSentinel'));
+new IntersectionObserver(checkBookScroll, { rootMargin: '300px' }).observe($('bookTopSentinel'));
+
+function showBook({ letter, page, pages, anchor = 0, total, sort = bookSort, items }, fromCache = false) {
+  bookLoading = false;
+  bookLetter = letter || '';
+  bookPages = pages || 1;
+  bookTotal = total || 0;
+  markRail(bookLetter);
+  if (items === null) {
+    $('bookInfo').textContent = '';
+    $('bookTopSentinel').hidden = $('bookSentinel').hidden = true;
+    $('bookList').replaceChildren(el('li', 'Couldn’t read the music folder.', 'note'));
+    return;
+  }
+  if (!fromCache && Array.isArray(items)) {
+    const key = `${sort}:${page}`;
+    if (bookCache.size >= 60) bookCache.delete(bookCache.keys().next().value);
+    bookCache.set(key, items);
+    if (bookDir === 'reset') bookJumpCache.set(`${sort}:${bookLetter}`, { page: page || 0, anchor });
+  }
+  $('bookInfo').textContent = total ? `${total} song${total === 1 ? '' : 's'}${bookLetter ? ` · from ${bookLetter}` : ''}` : 'No songs in music folder.';
+  const nodes = items.map(bookItemRow);
+  if (bookDir === 'down') {
+    bookMaxPage = Math.max(bookMaxPage, page);
+    $('bookList').append(...nodes);
+    $('bookTopSentinel').hidden = bookMinPage <= 0;
+    $('bookSentinel').hidden = bookMaxPage + 1 >= bookPages;
+  } else if (bookDir === 'up') {
+    bookMinPage = Math.min(bookMinPage, page);
+    const prevH = document.documentElement.scrollHeight;
+    $('bookList').prepend(...nodes);
+    scrollBy(0, document.documentElement.scrollHeight - prevH);
+    $('bookTopSentinel').hidden = bookMinPage <= 0;
+    $('bookSentinel').hidden = bookMaxPage + 1 >= bookPages;
+  } else {
+    bookMinPage = bookMaxPage = page || 0;
+    bookSettleUntil = performance.now() + 300;
+    $('bookList').replaceChildren(...(nodes.length ? nodes : [el('li', 'No songs in music folder.', 'note')]));
+    $('bookTopSentinel').hidden = bookMinPage <= 0;
+    $('bookSentinel').hidden = bookMaxPage + 1 >= bookPages;
+    requestAnimationFrame(() => {
+      const target = $('bookList').children[anchor];
+      if (anchor > 0 && target) {
+        target.scrollIntoView({ block: 'start' });
+        scrollBy(0, -(($('turn')?.offsetHeight ?? 0) + 8));
+      } else {
+        scrollTo(0, 0);
+      }
+      setTimeout(checkBookScroll, 320);
+    });
+  }
+}
+
 function tab(which) {
   $('viewAdd').hidden = which !== 'add';
+  $('viewBook').hidden = which !== 'book';
   $('viewQueue').hidden = which !== 'queue';
   $('viewHistory').hidden = which !== 'history';
   $('viewMore').hidden = which !== 'more';
   $('tabAdd').setAttribute('aria-pressed', which === 'add');
+  $('tabBook').setAttribute('aria-pressed', which === 'book');
   $('tabQueue').setAttribute('aria-pressed', which === 'queue');
   $('tabHistory').setAttribute('aria-pressed', which === 'history');
   $('tabMore').setAttribute('aria-pressed', which === 'more');
-  if (which === 'history') party?.send({ type: 'myHistory' });
+  if (which === 'book' && !$('bookList').children.length) loadBook(bookLetter, null, bookSort, 'reset');
+  if (which === 'history') party?.send({ type: 'myHistory', ...(historyPin && { pin: historyPin }) });
   scrollTo(0, 0);
 }
 
 $('tabAdd').onclick = () => tab('add');
+$('tabBook').onclick = () => tab('book');
 $('tabQueue').onclick = () => tab('queue');
 $('tabHistory').onclick = () => tab('history');
 $('tabMore').onclick = () => tab('more');
+const syncTopBtn = () => {
+  $('toTop').hidden = scrollY <= 240 && ($('viewBook').hidden || bookMinPage <= 0);
+  checkBookScroll();
+};
+addEventListener('scroll', syncTopBtn, { passive: true });
+$('toTop').onclick = () => {
+  if (!$('viewBook').hidden && bookMinPage > 0) loadBook('', 0, bookSort, 'reset');
+  else scrollTo({ top: 0, behavior: 'smooth' });
+};
 $('search').onsubmit = (e) => {
   e.preventDefault();
   const q = $('q').value.trim();

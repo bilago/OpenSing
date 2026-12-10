@@ -91,11 +91,33 @@ def singers_of(info):
     return singers
 
 
-def is_duet(info, title="", artist=""):
+def is_duet(info):
     """More than one credited singer. Known before the voices are separated, unlike who sings each line."""
-    if info:
-        return len(singers_of(info)) > 1
-    return bool(re.search(r"\b(feat\.?|ft\.?|duet|with)\b|[&,×/]", f"{title} {artist}", re.IGNORECASE))
+    return len(singers_of(info)) > 1
+
+
+def lookup_duet(title, artist=""):
+    """Opt-in MusicBrainz lookup to detect duets when metadata only lists one artist."""
+    t = re.sub(r'["\\]', " ", str(title or "")).strip()
+    if not t:
+        return False
+    a = re.sub(r'["\\]', " ", str(artist or "")).strip()
+    try:
+        import requests
+        q = f'recording:"{t}"' + (f' AND artist:"{a}"' if a else "")
+        r = requests.get(
+            "https://musicbrainz.org/ws/2/recording/",
+            params={"query": q, "fmt": "json", "limit": 3},
+            headers={"User-Agent": "OpenSing/0.2.5 (https://github.com/a-streetcoder/OpenSing)"},
+            timeout=4,
+        )
+        if r.ok:
+            recs = [rec for rec in (r.json().get("recordings") or []) if int(rec.get("score") or 0) >= 85]
+            if recs:
+                return any(len(rec.get("artist-credit") or []) > 1 for rec in recs)
+    except Exception as e:
+        logging.debug("Duet lookup skipped: %s", e)
+    return False
 
 
 # ---------- audio ----------
@@ -777,6 +799,10 @@ def two_voices(prints, max_sim=0.4):
     # gets its chorus wrong, so it isn't split. Sony's singer-identity model got it right, so try that if this isn't enough.
     if np.bincount(who, minlength=2).min() < 0.2 * len(e) or float(centre[0] @ centre[1]) > max_sim:
         return None
+    # Smooth isolated low-margin flips (e.g. a short or falsetto line) when both neighboring lines agree.
+    for k in range(1, len(who) - 1):
+        if who[k - 1] == who[k + 1] != who[k] and abs(float(alike[k, 0] - alike[k, 1])) < 0.12:
+            who[k] = who[k - 1]
     return [int(w != who[0]) for w in who]
 
 
@@ -932,18 +958,24 @@ def mark_duet(all_wav, lines, force=False):
     unmix = split_singers(torchaudio.functional.resample(voices, rate, UNMIXX_RATE))
     together = sung_together(unmix, UNMIXX_RATE, lines)
     mono = torchaudio.functional.resample(voices, rate, 16000)
+    def voiceprint(sound):
+        if len(sound) < 8000 or not float(sound.abs().max()):
+            return None
+        f = torchaudio.compliance.kaldi.fbank(sound[None] * 32768, num_mel_bins=80, sample_frequency=16000, window_type="hamming")
+        v = net.run(None, {net.get_inputs()[0].name: (f - f.mean(0, keepdim=True))[None].numpy()})[0][0]
+        return v / np.linalg.norm(v)
+
     used, prints = [], []
     for line, both in zip(lines, together):
         if both:
             continue  # two voices at once would blur the difference between the singers
         pieces = [mono[int(w["t"] * 16000):int(w["e"] * 16000)] for w in line["words"] if not w.get("bg")]
         sound = torch.cat(pieces) if pieces else mono[:0]
-        if len(sound) < 8000 or not float(sound.abs().max()):
+        vp = voiceprint(sound)
+        if vp is None:
             continue  # too short to tell
-        f = torchaudio.compliance.kaldi.fbank(sound[None] * 32768, num_mel_bins=80, sample_frequency=16000, window_type="hamming")
-        v = net.run(None, {net.get_inputs()[0].name: (f - f.mean(0, keepdim=True))[None].numpy()})[0][0]
         used.append(line)
-        prints.append(v / np.linalg.norm(v))
+        prints.append(vp)
     who = two_voices(prints, max_sim=0.55 if force else 0.4)
     if not who:
         return False
@@ -969,14 +1001,50 @@ def mark_duet(all_wav, lines, force=False):
             return total
         if energy(0, 0) + energy(1, 1) < energy(1, 0) + energy(0, 1):
             unmix = unmix[[1, 0]]
-        sf.write(all_wav.parent / "lead1.wav", unmix[0], UNMIXX_RATE, subtype="FLOAT")
-        sf.write(all_wav.parent / "lead2.wav", unmix[1], UNMIXX_RATE, subtype="FLOAT")
+        # UNMIXX can swap channels across silent/instrumental breaks, so align each overlapping (who == 2) block by voiceprint.
+        c0 = np.mean([p for p, w in zip(prints, who) if w == 0], axis=0)
+        c1 = np.mean([p for p, w in zip(prints, who) if w == 1], axis=0)
+        c0 /= np.linalg.norm(c0)
+        c1 /= np.linalg.norm(c1)
+        idx = 0
+        while idx < len(lines):
+            if lines[idx].get("who") != 2:
+                idx += 1
+                continue
+            end_idx = idx
+            while end_idx + 1 < len(lines) and lines[end_idx + 1].get("who") == 2:
+                end_idx += 1
+            s0 = max(0, int(lines[idx]["words"][0]["t"] * UNMIXX_RATE))
+            s1 = min(unmix.shape[1], int(lines[end_idx]["words"][-1]["e"] * UNMIXX_RATE))
+            if s1 > s0:
+                seg = torchaudio.functional.resample(torch.from_numpy(unmix[:, s0:s1].copy()), UNMIXX_RATE, 16000)
+                v0, v1 = voiceprint(seg[0]), voiceprint(seg[1])
+                if v0 is not None and v1 is not None and float(v0 @ c0 + v1 @ c1) < float(v1 @ c0 + v0 @ c1):
+                    unmix[:, s0:s1] = unmix[[1, 0], s0:s1]
+            idx = end_idx + 1
+        # Use UNMIXX as a 44.1 kHz stereo STFT soft mask on voices.wav so shared lines keep full stereo & >12 kHz highs.
+        n_samples = audio.shape[0]
+        u = torchaudio.functional.resample(torch.from_numpy(unmix), UNMIXX_RATE, rate)
+        if u.shape[1] < n_samples:
+            u = torch.nn.functional.pad(u, (0, n_samples - u.shape[1]))
+        else:
+            u = u[:, :n_samples]
+        win = torch.hann_window(2048)
+        U = torch.stft(u, 2048, 512, window=win, return_complex=True)
+        V = torch.stft(torch.from_numpy(audio.T.copy()), 2048, 512, window=win, return_complex=True)
+        p0, p1 = U[0].abs() ** 2, U[1].abs() ** 2
+        m0 = (p0 + 1e-7) / (p0 + p1 + 2e-7)
+        m1 = 1.0 - m0
+        lead1 = torch.istft(V * m0[None], 2048, 512, window=win, length=n_samples).T.numpy()
+        lead2 = torch.istft(V * m1[None], 2048, 512, window=win, length=n_samples).T.numpy()
+        sf.write(all_wav.parent / "lead1.wav", lead1, rate, subtype="FLOAT")
+        sf.write(all_wav.parent / "lead2.wav", lead2, rate, subtype="FLOAT")
     return True
 
 
 # ---------- everything together ----------
 
-def make(folder, progress, original, info=None, title="", artist="", overlap=None, two_pass=False, duet=False):
+def make(folder, progress, original, info=None, title="", artist="", overlap=None, two_pass=False, duet=None, duet_lookup=False):
     """Makes one song in folder from the audio file original. info is the banana's details for it (banana.download), or
     None for an uploaded file, named title and artist. Returns its details, or raises SongError. Never picks a banana itself;
     the only internet it needs is LRCLIB."""
@@ -1001,8 +1069,9 @@ def make(folder, progress, original, info=None, title="", artist="", overlap=Non
         raise SongError("Songs can be up to 10 minutes long")
     lap("audio")
 
-    force_duet = bool(duet)
-    duet = force_duet or is_duet(info, title, artist)
+    force_duet = duet is True
+    mb_artist = (credits(info)[0] or video[1]) if info else artist
+    duet = False if duet is False else (force_duet or is_duet(info) or (duet_lookup and lookup_duet(wanted[0], mb_artist)))
     duration = split(wav, folder, progress, overlap=overlap, two_pass=two_pass)
     lap("separate")
 
@@ -1027,15 +1096,10 @@ def make(folder, progress, original, info=None, title="", artist="", overlap=Non
 
     parts = ["backing", "lead", "bvox"]
     if checks.get("duet"):
-        import soundfile as sf
-        lead, rate = sf.read(folder / "lead.wav", dtype="float32", always_2d=True)
-        bvox, _ = sf.read(folder / "bvox.wav", dtype="float32", always_2d=True)
-        checks["duet_lead"] = "karaoke" if singers_in_lead(lead, bvox, rate, lines) else "all voices"
-        if checks["duet_lead"] == "all voices":
-            # The karaoke model put a singer in the backing vocals. Then the lead is every voice, as duets were made
-            # before backing vocals had their own track, and there's no backing vocals track.
-            (folder / "voices.wav").replace(folder / "lead.wav")
-            parts.remove("bvox")
+        # For duets, keep all voices under lead / lead1 / lead2 and omit bvox so harmonies don't bypass the singer sliders.
+        checks["duet_lead"] = "all voices"
+        (folder / "voices.wav").replace(folder / "lead.wav")
+        parts.remove("bvox")
         if (folder / "lead1.wav").is_file() and (folder / "lead2.wav").is_file():
             parts += ["lead1", "lead2"]
 

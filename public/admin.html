@@ -42,7 +42,7 @@
   input:not([type=range], [type=checkbox]) { width: 100%; min-height: 46px; padding: 8px 12px; background: var(--pale); color: var(--ink); border: 3px solid #000; border-radius: 0; font: 600 1rem/1.2 "Instrument Sans", "Segoe UI", sans-serif; caret-color: #000; }
   input::placeholder { color: #45504c; opacity: 1; }
   /* Sliders: a bordered track that fills with gel up to the value (or from the middle, for timing), and a square handle. */
-  input[type=range] { --fill: var(--gel); width: 100%; height: 30px; margin: 0; background: transparent; appearance: none; cursor: pointer; }
+  input[type=range] { --fill: var(--gel); width: 100%; height: 30px; margin: 0; background: transparent; appearance: none; cursor: pointer; touch-action: pan-y; }
   input[type=range]::-webkit-slider-runnable-track { height: 14px; border: 2px solid #000; background: linear-gradient(90deg, var(--line) var(--a, 0%), var(--fill) var(--a, 0%) var(--b, 0%), var(--line) var(--b, 0%)); }
   input[type=range]::-moz-range-track { height: 10px; border: 2px solid #000; background: linear-gradient(90deg, var(--line) var(--a, 0%), var(--fill) var(--a, 0%) var(--b, 0%), var(--line) var(--b, 0%)); }
   input[type=range]::-webkit-slider-thumb { appearance: none; width: 18px; height: 28px; margin-top: -9px; background: var(--pale); border: 3px solid #000; box-shadow: 3px 3px 0 #000; }
@@ -114,12 +114,9 @@
   .state { display: inline-grid; place-items: center; width: 28px; height: 28px; color: var(--ok); cursor: help; }
   .state.bad { color: var(--red); }
   .state svg { width: 22px; height: 22px; }
-  [data-tip] { position: relative; }
-  [data-tip]::after { content: attr(data-tip); position: absolute; top: calc(100% + 10px); z-index: 20; padding: 5px 10px; background: var(--pale); color: #000; border: 3px solid #000; box-shadow: 3px 3px 0 #000; font: 700 .85rem/1.2 "Instrument Sans", "Segoe UI", sans-serif; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s; }
-  .brand [data-tip]::after { left: 0; }
-  .state[data-tip]::after { right: 0; background: var(--ok); }
-  .state.bad[data-tip]::after { background: var(--red); }
-  [data-tip]:is(:hover, :focus-visible)::after { opacity: 1; }
+  #tip { position: fixed; inset: auto; margin: 0; z-index: 100; max-width: min(280px, calc(100vw - 16px)); padding: 5px 10px; background: var(--pale); color: #000; border: 3px solid #000; box-shadow: 3px 3px 0 #000; font: 700 .85rem/1.25 "Instrument Sans", "Segoe UI", sans-serif; pointer-events: none; white-space: normal; text-align: center; }
+  #tip.ok { background: var(--ok); }
+  #tip.bad { background: var(--red); }
   .mini { min-height: 30px; padding: 3px 10px; font-size: .85rem; }
   #code { font: 800 1.05rem/1 var(--display); color: var(--gel); letter-spacing: .06em; }
   #carry { display: grid; gap: 10px; padding-bottom: 16px; border-bottom: 2px solid var(--line); }
@@ -138,8 +135,10 @@
   .count { min-width: 26px; padding: 2px 6px; background: var(--pale); color: #000; font: 800 .85rem/1.1 var(--display); text-align: center; }
   .count.hot { background: var(--warn); }
   .count:empty { display: none; }
-  [role=tabpanel], #settingsPanel { display: grid; gap: 28px; align-content: start; padding: 22px 24px 40px; }
+  [role=tabpanel], #settingsPanel { display: grid; gap: 28px; align-content: start; padding: 22px 24px 84px; }
   /* Room under the last row for the Making box. */
+  #toTop { position: fixed; right: 20px; bottom: 20px; z-index: 2; }
+  body.making #toTop { bottom: 110px; }
   body.making [role=tabpanel] { padding-bottom: 170px; }
   .group { display: grid; gap: 12px; min-width: 0; }
   .head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
@@ -159,18 +158,21 @@
   /* Under the expanded preview, at its bottom right. */
   body.zoom #zoom { position: fixed; z-index: 5; top: calc((100vh - var(--zh) - 60px) / 2 + var(--zh) + 18px); left: calc(50% + var(--zw) / 2); translate: -100% 0; min-height: 40px; padding: 6px 14px; white-space: nowrap; font-size: .95rem; background: var(--pale); color: var(--ink); }
   body.zoom #making { display: none; }
+  body.preview-hidden #stage { grid-template-columns: minmax(0, 1fr); }
+  body.preview-hidden #stage figure { display: none; }
+  #showPreview { justify-self: start; min-height: 36px; padding: 4px 12px; font-size: .88rem; }
+  .limited #showPreview { display: none !important; }
 
   #controls { display: grid; gap: 16px; align-content: start; min-width: 0; }
   #now { padding: 14px 18px; background: var(--gel); color: #000; border: 3px solid #000; box-shadow: 6px 6px 0 var(--pale); overflow-wrap: anywhere; transition: background-color .3s; }
   #now b { display: block; font: 850 clamp(1.6rem, 2.6vw, 2.4rem)/1.05 var(--display); font-stretch: 90%; }
   #now span { display: block; margin-top: 4px; font-weight: 600; }
-  .bar { height: 10px; background: var(--line); overflow: hidden; }
+  .bar { height: 10px; background: var(--line); overflow: hidden; touch-action: pan-y; }
   #bar { height: 14px; cursor: pointer; touch-action: none; }
   .bar i { display: block; height: 100%; background: var(--gel); transform-origin: left; transform: scaleX(0); }
   #time { display: flex; justify-content: space-between; gap: 12px; margin-top: 6px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  /* Play takes what's left after the other two, which keep their labels on one line. */
-  .play { display: flex; flex-wrap: wrap; gap: 12px; }
-  .play .primary { flex: 1 1 140px; }
+  /* Play takes what's left after the other two, which keep their labels on one line. +30s takes Start again's place in a break. */
+  .play { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; }
   .play button { min-height: 52px; }
   .play button:not(#play) { white-space: nowrap; padding-inline: 18px; }
   @media (max-width: 1179px) { .tabsbar kbd { display: none; } }
@@ -180,7 +182,7 @@
   #autoBox .check { font: 750 1rem/1.2 var(--display); white-space: normal; }
   .gap { display: flex; align-items: center; gap: 8px; font-weight: 600; transition: opacity .15s; }
   .gap button { width: 40px; min-height: 40px; padding: 0; font: 700 1.6rem/1 "Instrument Sans", "Segoe UI", sans-serif; }
-  #gapOut { min-width: 4.6em; padding: 7px 8px; background: var(--pale); color: #000; border: 3px solid #000; font: 800 1rem/1.1 var(--display); text-align: center; font-variant-numeric: tabular-nums; }
+  #gapOut, #limitOut { min-width: 4.6em; padding: 7px 8px; background: var(--pale); color: #000; border: 3px solid #000; font: 800 1rem/1.1 var(--display); text-align: center; font-variant-numeric: tabular-nums; }
   #autoBox:has(#auto:not(:checked)) .gap { opacity: .45; }
   #upNext { text-align: left; }
   /* The sliders: a row the host always needs, then a row for the song playing (one lead or two in a duet, and backing
@@ -216,12 +218,24 @@
   li.song > div:first-child { flex: 1; min-width: 0; }
   li.song .acts { flex-direction: column; flex-wrap: nowrap; justify-content: space-between; align-items: flex-end; gap: 10px; }
   li.song .icons { display: flex; gap: 12px; }
-  li .acts button.icon { display: inline-grid; place-items: center; width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--muted); }
-  li .acts button.icon:is(:hover, :focus-visible) { color: var(--pale); }
-  li .acts button.icon svg { width: 18px; height: 18px; }
+  body.compact :is(#songs, #adminBookList, #hits, #files) li { padding: 6px 0; gap: 6px 10px; align-items: center; }
+  body.compact :is(#songs, #adminBookList, #hits, #files) li b { font-size: .98rem; line-height: 1.15; }
+  body.compact :is(#songs, #adminBookList, #hits, #files) li small { font-size: .84rem; line-height: 1.2; }
+  body.compact :is(#songs, #adminBookList, #hits, #files) li .acts { flex-direction: row; align-items: center; gap: 8px; }
+  body.compact :is(#songs, #adminBookList, #hits, #files) .acts button:not(.icon) { min-height: 30px; padding: 2px 8px; font-size: .82rem; }
+  :is(#adminBookList, #files) .acts button:not(.icon, .vote-btn) { min-width: 8.2rem; white-space: nowrap; text-align: center; }
+  body.compact :is(#adminBookList, #files) .acts button:not(.icon, .vote-btn) { min-width: 7.4rem; }
+  body.compact :is(#songs, #adminBookList, #hits, #files) li.song .icons { gap: 8px; }
+  li .with-lead { display: flex; align-items: flex-start; gap: 8px; }
+  li .with-lead > div { flex: 1 1 0; min-width: 0; }
+  li .with-lead > button.icon { margin-top: 2px; }
+  li button.icon { display: inline-grid; place-items: center; width: 22px; height: 22px; min-height: 0; padding: 0; border: 0; background: none; box-shadow: none; color: var(--muted); flex: 0 0 auto; }
+  li button.icon:is(:hover, :focus-visible) { color: var(--pale); }
+  li button.icon svg { width: 18px; height: 18px; }
   li .acts button.icon[data-tip]::after { right: 0; }
-  li .acts button.icon.danger { color: var(--red); }
-  li .acts button.icon.danger.sure { color: #000; background: var(--red); border-radius: 3px; }
+  li .with-lead button.icon[data-tip]::after { left: 0; }
+  li button.icon.danger { color: var(--red); }
+  li button.icon.danger.sure { color: #000; background: var(--red); border-radius: 3px; }
   li small.old { display: block; font-style: italic; color: var(--muted); }
   /* The list that drops from the name box: three names show, the rest scroll. */
   .combo { position: relative; display: grid; }
@@ -236,11 +250,20 @@
   #askSingers li { display: block; min-height: 40px; padding: 9px 14px; border: 0; font-weight: 650; cursor: pointer; }
   #askSingers li:is([aria-selected="true"], :hover) { background: var(--gel); color: #000; }
   li .acts button.primary { box-shadow: 3px 3px 0 var(--pale); }
+  .votes { display: inline-flex; gap: 6px; flex-wrap: nowrap; align-items: center; }
+  .vote-btn { min-height: 32px; padding: 3px 8px; font-size: .85rem; }
+  .vote-btn[aria-pressed="true"] { background: var(--gel); color: #000; border-color: #000; }
+  .fav-btn { font-size: 1.25rem; line-height: 1; padding: 2px 9px; }
+  .fav-btn[aria-pressed="true"] { background: rgb(0 0 0 / .35); color: var(--gel); border-color: var(--gel); }
+  #nowVotes { margin-top: 6px; }
+  #nowVotes .vote-btn { background: rgb(0 0 0 / .22); color: var(--pale); border-color: #000; }
+  #nowVotes .vote-btn[aria-pressed="true"] { background: var(--pale); color: #000; }
   #queue { counter-reset: turn; }
   #queue li { cursor: grab; user-select: none; }
   #queue li:focus-visible { outline: 3px solid var(--gel); outline-offset: 2px; }
   #queue li.dragging { cursor: grabbing; position: relative; z-index: 1; background: var(--ground); outline: 3px solid var(--gel); box-shadow: 6px 6px 0 var(--pale); }
-  #queue li > div:first-child::before { counter-increment: turn; content: counter(turn); float: left; width: 2.4rem; font: 850 1.6rem/1.1 var(--display); color: var(--muted); }
+  #queue li > div:first-child { position: relative; padding-left: 2.4rem; }
+  #queue li > div:first-child::before { counter-increment: turn; content: counter(turn); position: absolute; left: 0; top: 0; width: 2.4rem; font: 850 1.6rem/1.1 var(--display); color: var(--muted); }
   /* Requests are full colour blocks, like Warm up on the TV, so they stand out. */
   #pending { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; }
   #pending:empty { display: none; }
@@ -250,11 +273,17 @@
   #pending button:not(.primary) { color: var(--ink); border-color: var(--ink); }
   #pending button.primary { background: var(--ink); color: var(--pale); box-shadow: none; }
   #pending :focus-visible { outline-color: #000; }
-  #requests button, #out button, #maker button { min-height: 36px; }
-  #makerRow { margin-top: 12px; }
+  #requests button, #repeats button, #out button { min-height: 36px; }
   #out { gap: 0; }
   #out button + button { margin-left: -3px; }
-  #requestsHead h2 { margin-right: 8px; }
+  #requestsHead h2, #repeatsHead h2, #limitHead h2 { min-width: 6.8rem; margin-right: 8px; }
+  #requests button, #repeats button { min-width: 8.5rem; white-space: nowrap; text-align: center; }
+  #sessionDetails[open] > summary { margin-bottom: 12px; }
+  .session-rows { display: grid; gap: 12px; padding-left: 16px; }
+  @media (min-width: 901px) {
+    #requestsHead, #repeatsHead, #limitHead { display: grid; grid-template-columns: 7.5rem 26.8rem minmax(0, 1fr); align-items: center; gap: 10px 16px; }
+    #requestsHead h2, #repeatsHead h2, #limitHead h2 { margin-right: 0; }
+  }
 
   /* ---- Songs: one catalogue. A list is a way of looking at it, chosen with the buttons above it. ---- */
   .tools { display: grid; grid-template-columns: minmax(0, 460px) auto; gap: 12px; align-items: center; justify-content: start; }
@@ -271,14 +300,15 @@
   #songs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); column-gap: 40px; }
 
   /* ---- Making: a box at the bottom right, only while songs are being made ---- */
-  #making { position: fixed; z-index: 5; right: 20px; bottom: 20px; width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 40px); display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 12px; padding: 14px 16px; background: var(--ground); border: 3px solid #000; box-shadow: 5px 5px 0 var(--pale); }
-  #making .head { flex-wrap: nowrap; }
-  #making h2 { font-size: 1.1rem; }
+  #making, #scanning { position: fixed; z-index: 5; right: 20px; bottom: 20px; width: min(420px, calc(100vw - 32px)); max-height: calc(100vh - 40px); display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 12px; padding: 14px 16px; background: var(--ground); border: 3px solid #000; box-shadow: 5px 5px 0 var(--pale); }
+  body.making #scanning { bottom: 140px; }
+  #making .head, #scanning .head { flex-wrap: nowrap; }
+  #making h2, #scanning h2 { font-size: 1.1rem; }
   #making .head button { min-height: 34px; padding: 4px 10px; font-size: .85rem; }
   #makingNow li { padding: 0; border: 0; }
-  #makingNow .run { flex: 1 1 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #makingNow .run, #scanning .run { flex: 1 1 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; font-weight: 600; font-variant-numeric: tabular-nums; }
   /* It moves while the song is being made, so it never looks stuck between steps. */
-  #makingNow .bar i { transform: none; width: 0; transition: width .8s; background-image: repeating-linear-gradient(-45deg, transparent 0 7px, rgb(0 0 0 / .2) 7px 14px); background-size: 19.8px 19.8px; animation: crawl 1s linear infinite; }
+  #makingNow .bar i, #scanning .bar i { transform: none; width: 0; transition: width .8s; background-image: repeating-linear-gradient(-45deg, transparent 0 7px, rgb(0 0 0 / .2) 7px 14px); background-size: 19.8px 19.8px; animation: crawl 1s linear infinite; }
   @keyframes crawl { to { background-position: 19.8px 0; } }
   #makingAll { display: grid; gap: 6px; align-content: start; overflow: auto; padding-top: 10px; border-top: 2px solid var(--line); }
   #makingAll li { padding: 8px 0; }
@@ -298,9 +328,14 @@
   #find { width: min(680px, calc(100vw - 32px)); height: min(720px, calc(100vh - 32px)); overflow: hidden; }
   #find[open], #search { display: grid; gap: 14px; }
   #find[open] { grid-template-rows: auto minmax(0, 1fr) auto; }
+  #find.yt { height: auto; max-height: min(720px, calc(100vh - 32px)); }
+  #find.yt[open] { grid-template-rows: auto auto minmax(0, 1fr); }
   #search { grid-template-columns: minmax(0, 1fr) auto; }
   #search h2 { align-self: center; color: var(--pale); font-size: 1.6rem; }
-  #search input { grid-column: 1 / -1; }
+  .search-box { position: relative; display: grid; grid-column: 1 / -1; }
+  .search-box input { padding-right: 42px; }
+  #clearQ { position: absolute; right: 4px; top: 50%; translate: 0 -50%; min-width: 40px; min-height: 40px; padding: 0; background: transparent; border: 0; box-shadow: none; color: var(--ink); opacity: .75; font-size: 1.85rem; font-weight: 800; line-height: 1; }
+  #clearQ:hover { background: transparent; color: var(--ink); opacity: 1; }
   #go { min-width: 0; min-height: 48px; overflow-wrap: anywhere; }
   #matches { display: grid; align-content: start; gap: 22px; overflow: auto; scrollbar-color: var(--line) transparent; }
   #status { position: fixed; z-index: 6; left: 50%; bottom: 20px; translate: -50% 0; width: max-content; max-width: min(560px, 90vw); padding: 10px 16px; background: var(--pale); color: var(--ink); border: 3px solid #000; box-shadow: 4px 4px 0 #000; font-weight: 600; }
@@ -393,19 +428,45 @@
   @media (max-width: 999px) { .cards { grid-template-columns: minmax(0, 1fr); } }
   /* Cards from add-ons on the Live tab. OpenSing lays them out, each in a box of its own, so none runs into the next. */
   #hostCards { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); align-items: start; }
+  #sessionSettingsTitle, #hostTitle { cursor: pointer; color: var(--gel); font: 800 1.35rem/1.15 var(--display); font-stretch: 92%; }
+  #sessionSummary { margin-left: 10px; font: 600 .9rem/1.2 "Instrument Sans", "Segoe UI", sans-serif; color: var(--muted); }
+  #sessionDetails[open] #sessionSummary { display: none; }
+  #hostDetails[open] > summary { margin-bottom: 12px; }
   .hostCard { display: grid; gap: 8px; min-width: 0; padding: 12px 14px 16px; border: 3px solid #000; background: rgb(0 0 0 / .18); }
   .hostCard h3 { font: 800 1.05rem/1.15 var(--display); font-stretch: 92%; color: var(--pale); }
   .hostCard p:empty { display: none; }
   .hostCard .said { max-height: 11em; overflow: auto; white-space: pre-line; overflow-wrap: anywhere; }
   .hostCard form { flex-wrap: wrap; gap: 10px; }
   .card { display: grid; gap: 12px; align-content: start; padding: 16px 18px 18px; background: var(--ground); border: 3px solid #000; box-shadow: 4px 4px 0 var(--pale); min-width: 0; }
+  .card > * { min-width: 0; }
   .card .row { gap: 10px; }
+  .card .check { white-space: normal; }
+  .card :is(input, select) { min-width: 0; max-width: 100%; }
+  .card input:not([type=range], [type=checkbox]) { min-height: 40px; padding: 6px 10px; font-size: .95rem; }
+  .card select { min-height: 40px; padding: 6px 10px; background: var(--pale); color: var(--ink); border: 3px solid #000; border-radius: 0; font: 600 .95rem/1.2 "Instrument Sans", "Segoe UI", sans-serif; cursor: pointer; }
+  .card .setting { display: grid; grid-template-columns: minmax(0, 150px) minmax(0, 1fr); gap: 8px 12px; align-items: start; }
+  .card .setting[hidden] { display: none; }
+  .card .setting > :first-child { display: flex; align-items: center; min-height: 40px; font-weight: 600; }
+  .card .setting > :is(input, select) { justify-self: start; width: auto; min-width: 150px; }
+  .card .setting > input[type=number] { min-width: 90px; width: 90px; }
+  .card .field { display: grid; gap: 6px; }
+  .card .field[hidden] { display: none; }
+  .card .field > label { font-weight: 600; }
+  #folderScanNote:empty { display: none; }
+  @media (max-width: 520px) { .card .setting { grid-template-columns: minmax(0, 1fr); } }
+  .card .newList { display: flex; flex-wrap: wrap; gap: 8px; }
+  .card .newList :is(input, select) { flex: 1 1 140px; min-width: 0; }
+  .card [data-tip]::after { left: 0; max-width: min(320px, 80vw); width: max-content; white-space: normal; font-weight: 600; line-height: 1.3; }
+  #folderList li span { min-width: 0; overflow-wrap: anywhere; }
   #folderText { overflow-wrap: anywhere; }
   li .tag { display: inline-block; padding: 1px 8px; margin-right: 6px; border-radius: 999px; font-size: .78em; font-weight: 700; letter-spacing: .02em; vertical-align: middle; background: color-mix(in srgb, var(--pale) 14%, transparent); border: 1.5px solid color-mix(in srgb, var(--pale) 45%, transparent); color: var(--pale); }
+  li .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+  li .tags .tag { margin-right: 0; }
   .tag-cdg { background: rgb(245 184 46 / .18); border-color: #f5b82e; color: #f5b82e; }
   .tag-yt-karaoke { background: rgb(255 92 92 / .18); border-color: #ff6b6b; color: #ff8f8f; }
   .tag-yt-generated, .tag-yt { background: rgb(96 165 250 / .18); border-color: #60a5fa; color: #93c5fd; }
   .tag-video, .tag-generated, .tag-local { background: rgb(74 222 128 / .16); border-color: #4ade80; color: #86efac; }
+  .tag-sung { background: rgb(168 85 247 / .18); border-color: #c084fc; color: #e9d5ff; }
   .tag-duet { background: rgb(192 132 252 / .18); border-color: #c084fc; color: #e9d5ff; }
   .busy { color: var(--gel); }
 </style>
@@ -419,7 +480,7 @@
   <!-- The top row is the party and how things are. In the app it's also the window's title bar. -->
   <div class="topline">
     <div class="brand">
-      <h1><span class="box">OpenSing</span></h1>
+      <h1><span class="box" id="brandLogo">OpenSing</span></h1>
       <button type="button" id="gear" aria-expanded="false" aria-controls="settingsPanel" aria-label="Settings" data-tip="Settings">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       </button>
@@ -449,7 +510,7 @@
   </nav>
   <div class="acts">
     <button type="button" id="soundHere" hidden></button>
-    <button type="button" id="openFind" class="primary" aria-keyshortcuts="Control+K /">Add a song<kbd>Ctrl+K</kbd></button>
+    <button type="button" id="openFind" class="primary" aria-keyshortcuts="Control+K /" data-tip="Search saved songs, music folders, or paste a YouTube link">Add a song<kbd>Ctrl+K</kbd></button>
   </div>
 </div>
 </div>
@@ -459,35 +520,37 @@
   <button type="button" id="castTv" hidden>Cast to a TV</button>
   <button type="button" id="openTv" hidden>Open the TV window</button>
   <button type="button" id="openChrome" hidden>Open admin in Chrome</button>
+  <button type="button" id="openGuest" hidden data-tip="Open a guest session logged in as KJ-{name}">Open guest session</button>
 </div>
 
 <section role="tabpanel" id="livePanel" aria-labelledby="tab-live">
   <div id="stage">
+    <button type="button" id="showPreview" hidden data-tip="Show the TV preview again">Show TV preview</button>
     <figure>
       <div id="screen"></div>
-      <figcaption><span>TV preview, silent</span><button type="button" id="zoom" aria-pressed="false">Expand</button></figcaption>
+      <figcaption><span>TV preview, silent</span><span style="display:flex;gap:6px"><button type="button" id="hidePreview" aria-expanded="true" data-tip="Collapse the TV preview to save space">Hide</button><button type="button" id="zoom" aria-pressed="false" data-tip="Expand the TV preview to fill the screen">Expand</button></span></figcaption>
     </figure>
     <div id="controls">
-      <div id="now"><b id="singer"></b><span id="song"></span></div>
+      <div id="now"><b id="singer"></b><span id="song"></span><div id="nowVotes" hidden></div></div>
       <div>
         <div id="bar" class="bar" role="slider" tabindex="0" aria-label="Seek song" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
         <div id="time"><span id="phase" role="status"></span><span id="clock"></span></div>
       </div>
       <div class="play">
         <button type="button" class="primary" id="play"></button>
-        <button type="button" id="moreTime" hidden>+30s</button>
-        <button type="button" id="restart">Start again</button>
+        <button type="button" id="moreTime" hidden data-tip="Add 30 seconds to the break before the next song">+30s</button>
+        <button type="button" id="restart" data-tip="Restart the current song from the beginning">Start again</button>
         <button type="button" id="next">Next singer</button>
       </div>
       <div id="autoBox">
-        <label class="check"><input type="checkbox" class="switch" id="auto"> Start songs automatically</label>
+        <label class="check" data-tip="Automatically start the next song after the break"><input type="checkbox" class="switch" id="auto"> Start songs automatically</label>
         <div class="gap" role="group" aria-label="Break between songs">
-          <button type="button" id="gapDown" aria-label="Shorter break">−</button>
+          <button type="button" id="gapDown" aria-label="Shorter break" data-tip="Shorten break between songs">−</button>
           <output id="gapOut" aria-live="polite"></output>
-          <button type="button" id="gapUp" aria-label="Longer break">+</button>
+          <button type="button" id="gapUp" aria-label="Longer break" data-tip="Lengthen break between songs">+</button>
           <span>between songs</span>
         </div>
-        <button type="button" id="bgSkip" hidden>Skip music</button>
+        <button type="button" id="bgSkip" hidden data-tip="Skip to the next between-song track">Skip music</button>
         <p id="upNext" class="note"></p>
       </div>
       <div id="mix">
@@ -501,7 +564,7 @@
           <div class="gap step" role="group" aria-label="TV delay"><button type="button" data-step="screenDelay" data-by="-1" aria-label="TV delay down">−</button><output id="screenDelayOut" aria-live="polite"></output><button type="button" data-step="screenDelay" data-by="1" aria-label="TV delay up">+</button></div>
           <input id="screenDelay" type="range" min="0" max="3000" step="50" hidden></div>
         <div class="mix" id="keyMix"><span class="name">Song key</span>
-          <div class="gap step" role="group" aria-label="Song key"><button type="button" id="liveKeyDown" aria-label="Key down">−</button><output id="liveKeyOut" aria-live="polite">0</output><button type="button" id="liveKeyUp" aria-label="Key up">+</button></div>
+          <div class="gap step" role="group" aria-label="Song key"><button type="button" id="liveKeyDown" aria-label="Key down" data-tip="Lower the song key by half a semitone">−</button><output id="liveKeyOut" aria-live="polite">0</output><button type="button" id="liveKeyUp" aria-label="Key up" data-tip="Raise the song key by half a semitone">+</button></div>
         </div>
         </div>
         <div class="mixrow" id="songMix" hidden>
@@ -516,11 +579,30 @@
     </div>
   </div>
   <div class="group">
-    <div class="head" id="requestsHead">
-      <h2>Requests</h2>
-      <div class="row" id="requests" role="group" aria-label="When a guest asks for a song"></div>
-      <p id="requestsText" class="note"></p>
-    </div>
+    <details id="sessionDetails" open>
+      <summary id="sessionSettingsTitle">Session settings <span id="sessionSummary"></span></summary>
+      <div class="session-rows">
+        <div class="head" id="requestsHead">
+          <h2>Requests</h2>
+          <div class="row" id="requests" role="group" aria-label="When a guest asks for a song"></div>
+          <p id="requestsText" class="note"></p>
+        </div>
+        <div class="head" id="repeatsHead">
+          <h2>Repeats</h2>
+          <div class="row" id="repeats" role="group" aria-label="When a guest picks a song already sung this session"></div>
+          <p id="repeatsText" class="note"></p>
+        </div>
+        <div class="head" id="limitHead">
+          <h2>Queue limit</h2>
+          <div class="gap" role="group" aria-label="Max songs per singer">
+            <button type="button" id="limitDown" aria-label="Decrease queue limit" data-tip="Decrease max queued songs per singer">−</button>
+            <output id="limitOut" aria-live="polite" style="min-width:5.5em">No limit</output>
+            <button type="button" id="limitUp" aria-label="Increase queue limit" data-tip="Increase max queued songs per singer">+</button>
+          </div>
+          <p id="limitText" class="note"></p>
+        </div>
+      </div>
+    </details>
     <ul id="pending"></ul>
   </div>
   <div class="group">
@@ -530,8 +612,10 @@
   <!-- Cards from the host's add-ons, to use during the party (helper/addons.py: opensing.host_card). Here, and so in
        admin on a phone too. -->
   <div class="group" id="hostGroup" hidden>
-    <h2>Add-ons</h2>
-    <div id="hostCards"></div>
+    <details id="hostDetails">
+      <summary id="hostTitle">Add-ons</summary>
+      <div id="hostCards"></div>
+    </details>
   </div>
   <div class="group">
     <h2>Played and removed</h2>
@@ -548,6 +632,21 @@
       <button type="button" data-out="tv">TV</button>
     </div>
     <p class="note" id="voiceAdvice" aria-live="polite"></p>
+  </div>
+  <div class="card">
+    <h2>Playback</h2>
+    <p class="note">Applies during playback to all songs, including already-saved CD+Gs and YouTube tracks.</p>
+    <label class="check" data-tip="Adjusts playback volume in real time so all songs (including existing CD+Gs and YouTube tracks) play at a steady loudness"><input type="checkbox" class="switch" id="normalize"> Match song volume (loudness normalization)</label>
+    <div class="setting" id="normalizeTargetRow" hidden data-tip="Target loudness in LUFS. -14 LUFS is standard; -12/-10 is louder, -16/-18 is quieter with more headroom">
+      <label for="normalizeTarget">Target loudness</label>
+      <select id="normalizeTarget">
+        <option value="-18">-18 LUFS (Quieter)</option>
+        <option value="-16">-16 LUFS (Balanced)</option>
+        <option value="-14">-14 LUFS (Standard)</option>
+        <option value="-12">-12 LUFS (Louder)</option>
+        <option value="-10">-10 LUFS (Max)</option>
+      </select>
+    </div>
   </div>
   <div class="card">
     <h2>Microphones</h2>
@@ -582,31 +681,67 @@
 
 <section role="tabpanel" id="songsPanel" aria-labelledby="tab-songs">
   <div class="group">
-    <h2 id="songsTitle">Songs</h2>
+    <div class="head">
+      <h2 id="songsTitle">Songs</h2>
+      <div class="row" style="gap:8px;align-items:center">
+        <button type="button" id="compactSongs" aria-pressed="false" data-tip="Tighter rows to fit more songs on screen">Compact</button>
+        <div class="row" id="songsMode" role="group" aria-label="Songs view" hidden>
+          <button type="button" id="viewSavedSongs" aria-pressed="true" data-tip="Songs already made or ready in your library">Saved songs</button>
+          <button type="button" id="viewAdminBook" aria-pressed="false" data-tip="Browse all songs in your music folders by letter">Song Book</button>
+        </div>
+      </div>
+    </div>
     <div class="tools">
       <input id="filter" type="search" maxlength="120" autocomplete="off" placeholder="Filter saved songs" aria-label="Filter saved songs">
-      <button type="button" id="searchMore">Search externally</button>
+      <input id="adminBookFilter" type="search" maxlength="120" autocomplete="off" placeholder="Filter by title, artist, or tag" aria-label="Filter by title, artist, or tag" hidden>
+      <button type="button" id="searchMore" data-tip="Search YouTube or external add-ons for more songs">Search externally</button>
     </div>
-    <div class="chiprow">
-      <div id="chips" role="group" aria-label="Song lists"></div>
-      <button type="button" id="newListOpen">New list</button>
-      <form id="newListForm" hidden>
-        <input id="newList" maxlength="40" autocomplete="off" placeholder="List name" aria-label="New list name" required pattern=".*\S.*">
-        <button class="primary">Create</button>
-        <button type="button" id="newListCancel" class="cancel">Cancel</button>
-      </form>
+    <div id="savedSongsView">
+      <div class="chiprow">
+        <div id="chips" role="group" aria-label="Song lists"></div>
+        <button type="button" id="newListOpen" data-tip="Create a custom song list">New list</button>
+        <form id="newListForm" hidden>
+          <input id="newList" maxlength="40" autocomplete="off" placeholder="List name" aria-label="New list name" required pattern=".*\S.*">
+          <button class="primary">Create</button>
+          <button type="button" id="newListCancel" class="cancel">Cancel</button>
+        </form>
+      </div>
+      <div id="listBar" hidden>
+        <input id="listName" maxlength="40" autocomplete="off" aria-label="List name" required>
+        <label class="check" data-tip="Keep this list visible to admin only"><input type="checkbox" id="listHidden"> Hide from guests</label>
+        <button type="button" id="listLeft" data-tip="Move this list earlier in the row">Move left</button>
+        <button type="button" id="listRight" data-tip="Move this list later in the row">Move right</button>
+        <button type="button" id="listDelete" data-tip="Remove this custom list (songs stay in your library)">Delete list</button>
+        <span id="listInfo" class="note"></span>
+      </div>
+      <ul id="songs"></ul>
     </div>
-    <div id="listBar" hidden>
-      <input id="listName" maxlength="40" autocomplete="off" aria-label="List name" required>
-      <label class="check"><input type="checkbox" id="listHidden"> Hide from guests</label>
-      <button type="button" id="listLeft">Move left</button>
-      <button type="button" id="listRight">Move right</button>
-      <button type="button" id="listDelete">Delete list</button>
-      <span id="listInfo" class="note"></span>
+    <div id="adminBook" hidden style="display:grid;gap:8px;margin-top:8px">
+      <div id="adminBookLetters" role="group" aria-label="Browse by letter" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+      <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+        <span id="adminBookInfo" class="note"></span>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+          <select id="adminBookSort" aria-label="Sort by" data-tip="Sort Song Book by artist or song name" style="min-height:36px;padding:4px 8px">
+            <option value="artist">Artist</option>
+            <option value="title">Name</option>
+          </select>
+          <button type="button" id="adminBookPrev" hidden data-tip="Previous page of songs" style="white-space:nowrap">Prev</button>
+          <button type="button" id="adminBookNext" hidden data-tip="Next page of songs" style="white-space:nowrap">Next</button>
+        </div>
+      </div>
+      <ul id="adminBookList"></ul>
+      <div id="adminBookPager" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 0 56px">
+        <span id="adminBookInfo2" class="note"></span>
+        <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+          <button type="button" id="adminBookPrev2" hidden data-tip="Previous page of songs" style="white-space:nowrap">Prev</button>
+          <button type="button" id="adminBookNext2" hidden data-tip="Next page of songs" style="white-space:nowrap">Next</button>
+        </div>
+      </div>
     </div>
-    <ul id="songs"></ul>
   </div>
 </section>
+<button type="button" id="toTop" class="primary" hidden aria-label="Back to top">↑ Top</button>
+<div id="tip" role="tooltip" popover="manual" hidden></div>
 
 <section id="settingsPanel" hidden aria-labelledby="settingsTitle">
   <div class="head"><h2 id="settingsTitle">Settings</h2><span class="version" id="version"></span><span id="tickle" aria-live="polite" hidden></span><button type="button" id="settingsDone" class="primary">Done</button></div>
@@ -614,18 +749,19 @@
 
   <div class="card">
     <h2>Making songs</h2>
-    <div class="row" id="makerRow">
+    <div class="setting" id="makerRow" data-tip="Where new songs are separated and timed (this computer or an add-on)">
       <span>Make new songs using</span>
       <div class="row" id="maker" role="group" aria-label="Where new songs are made"></div>
     </div>
-    <div class="row" style="margin-top:8px">
+    <div class="setting">
       <span>Vocal separation</span>
       <div class="row" id="overlap" role="group" aria-label="Vocal separation quality">
-        <button type="button" data-overlap="2">Fast (2x)</button>
-        <button type="button" data-overlap="4">High quality (4x)</button>
+        <button type="button" data-overlap="2" data-tip="Faster vocal separation with slightly rougher edges">Fast (2x)</button>
+        <button type="button" data-overlap="4" data-tip="Cleaner vocal removal; takes longer to make each song">High quality (4x)</button>
       </div>
     </div>
-    <label class="check" style="margin-top:8px"><input type="checkbox" class="switch" id="twoPass"> Extra vocal removal pass (2-pass)</label>
+    <label class="check" data-tip="Runs vocal removal a second time on the backing track to reduce leftover vocals"><input type="checkbox" class="switch" id="twoPass"> Extra vocal removal pass (2-pass)</label>
+    <label class="check" data-tip="Checks MusicBrainz when making a song to detect duets if metadata only lists one artist"><input type="checkbox" class="switch" id="duetLookup"> Look up duets on MusicBrainz</label>
     <p id="makerText" class="note"></p>
   </div>
 
@@ -634,32 +770,95 @@
     <p class="note">Where your songs come from. OpenSing makes songs from the audio, CD+G, and video files in these folders, on the helper’s computer.</p>
     <p id="folderText"></p>
     <ul id="folderList"></ul>
-    <div class="row app-only"><button type="button" id="folderChoose">Add a folder</button><button type="button" id="folderClear">Clear all</button></div>
+    <div class="row app-only"><button type="button" id="folderChoose" data-tip="Pick a folder of audio, CD+G, or video files on this computer">Add a folder</button><button type="button" id="folderClear" data-tip="Remove all music folders from the list">Clear all</button></div>
     <form id="folderForm" class="newList" hidden>
-      <input id="folderInput" maxlength="400" autocomplete="off" placeholder="Add folder path (e.g. H:\Karaoke)" aria-label="Music folder path">
+      <input id="folderInput" maxlength="400" autocomplete="off" placeholder="Add folder path (e.g. H:\Karaoke)" aria-label="Music folder path" data-tip="Full path to a folder of music files on the helper computer">
       <button type="submit">Add folder</button>
-      <button type="button" id="folderClearWeb" hidden>Clear all</button>
+      <button type="button" id="folderClearWeb" hidden data-tip="Remove all music folders from the list">Clear all</button>
     </form>
+    <div class="field" id="folderScanRow" hidden>
+      <label for="folderRefresh" data-tip="How often OpenSing checks your music folders for added or removed files">Auto-refresh</label>
+      <div class="newList">
+        <select id="folderRefresh" data-tip="How often OpenSing checks your music folders for added or removed files">
+          <option value="0">Off (manual only)</option>
+          <option value="30">30 seconds</option>
+          <option value="60">1 minute</option>
+          <option value="120">2 minutes</option>
+          <option value="300">5 minutes</option>
+          <option value="600">10 minutes</option>
+        </select>
+        <button type="button" id="folderRescan" data-tip="Scan your music folders right now for new or removed songs">Rescan</button>
+      </div>
+      <span id="folderScanNote" class="note"></span>
+    </div>
   </div>
 
   <div class="card">
-    <h2>Brand name</h2>
-    <p class="note">Shown on the TV, guests’ phones, and admin instead of OpenSing.</p>
-    <form id="brandForm" class="newList">
-      <input id="brandInput" maxlength="30" autocomplete="off" placeholder="OpenSing" aria-label="Brand name">
-      <button type="submit">Save</button>
-      <button type="button" id="brandReset" hidden>Reset</button>
-    </form>
+    <h2>Display</h2>
+    <label class="check" data-tip="Hide hover tooltips on admin buttons and settings"><input type="checkbox" class="switch" id="noTips"> Disable tooltips</label>
+    <div class="field">
+      <label for="kjNameInput">KJ name</label>
+      <p class="note">Name used when launching a guest session from Controls (logs in as KJ-{name}).</p>
+      <form id="kjNameForm" class="newList">
+        <input id="kjNameInput" maxlength="21" autocomplete="off" placeholder="Host" aria-label="KJ name" data-tip="Name used when launching a guest session from Controls (logs in as KJ-{name})">
+        <button type="submit">Save</button>
+        <button type="button" id="kjNameReset" hidden data-tip="Restore the default Host name">Reset</button>
+      </form>
+    </div>
+    <div class="field">
+      <label for="brandInput">Brand name</label>
+      <p class="note">Shown on the TV, guests’ phones, and admin instead of OpenSing.</p>
+      <form id="brandForm" class="newList">
+        <input id="brandInput" maxlength="30" autocomplete="off" placeholder="OpenSing" aria-label="Brand name" data-tip="Custom name shown on the TV, guest phones, and admin instead of OpenSing">
+        <button type="submit">Save</button>
+        <button type="button" id="brandReset" hidden data-tip="Restore the default OpenSing name">Reset</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Singer history</h2>
+    <p class="note">Keeps each singer’s recent songs and last-used key in their History tab.</p>
+    <label class="check" data-tip="Save each singer’s played songs and key changes so they can reuse them later"><input type="checkbox" class="switch" id="historyOn"> Record singer history</label>
+    <label class="check" data-tip="Ask guests for a 4-digit PIN before showing or saving their personal history"><input type="checkbox" class="switch" id="historyPin"> Require a PIN to view history</label>
+    <div class="field">
+      <label for="historyDays" data-tip="Automatically delete singer history older than this">Keep history for</label>
+      <div class="newList">
+        <select id="historyDays" data-tip="Automatically delete singer history older than this">
+          <option value="0">Forever</option>
+          <option value="1">1 day</option>
+          <option value="7">1 week</option>
+          <option value="30">1 month</option>
+          <option value="90">3 months</option>
+        </select>
+        <button type="button" id="clearHistory" data-tip="Permanently erase all saved singer history and PINs">Clear all history</button>
+      </div>
+    </div>
   </div>
 
   <div class="card">
     <h2>Between-song music</h2>
-    <p class="note">Optional YouTube playlist that fades in between karaoke songs and fades out when the next singer starts.</p>
+    <p class="note">Optional YouTube playlist or local folder of MP3s that fades in between karaoke songs and fades out when the next singer starts.</p>
+    <label class="check" data-tip="Play between-song music when no karaoke song is active"><input type="checkbox" class="switch" id="bgOn"> Play between-song music</label>
     <form id="bgForm" class="newList">
-      <input id="bgPlaylist" maxlength="400" autocomplete="off" placeholder="YouTube playlist URL" aria-label="YouTube playlist URL">
+      <input id="bgPlaylist" maxlength="400" autocomplete="off" placeholder="YouTube playlist URL or MP3 folder" aria-label="YouTube playlist URL or MP3 folder" data-tip="YouTube playlist URL or folder of MP3s to play softly between singers">
       <button type="submit">Save</button>
-      <button type="button" id="bgClear" hidden>Off</button>
+      <button type="button" id="bgFolderChoose" class="app-only" data-tip="Pick a folder of MP3s on this computer">Folder</button>
     </form>
+    <label class="check" data-tip="Play playlist tracks in random order instead of sequentially"><input type="checkbox" class="switch" id="bgShuffle"> Shuffle playlist</label>
+    <label class="check" data-tip="Pause and resume the same track across breaks instead of starting a new song each time"><input type="checkbox" class="switch" id="bgResume"> Resume track after karaoke song</label>
+    <div class="setting">
+      <label for="bgSkipIntro" data-tip="Skip the first few seconds (intros/silence) of each between-song track">Skip intro (seconds)</label>
+      <input id="bgSkipIntro" type="number" min="0" max="60" step="1" data-tip="Seconds to skip at the start of each track (0–60)">
+    </div>
+    <div class="setting">
+      <label for="bgFade" data-tip="How smoothly between-song music fades in and out">Fade duration</label>
+      <select id="bgFade" data-tip="How smoothly between-song music fades in and out">
+        <option value="1">1 second</option>
+        <option value="2">2 seconds</option>
+        <option value="4">4 seconds</option>
+      </select>
+    </div>
   </div>
 
   <!-- The host's phone: the live controls only, with a password the host chooses. Off until they turn it on. -->
@@ -667,10 +866,10 @@
     <h2>Admin on another device</h2>
     <p class="note">Run the party from your phone: the queue, the next song, the volume and requests. Settings and the sound stay on this computer. Anyone on your Wi-Fi with the password can do the same.</p>
     <form id="remoteForm" class="newList">
-      <input id="remotePass" type="password" minlength="6" maxlength="100" required autocomplete="new-password" placeholder="New password" aria-label="Password for admin on another device">
+      <input id="remotePass" type="password" minlength="6" maxlength="100" required autocomplete="new-password" placeholder="New password" aria-label="Password for admin on another device" data-tip="Password required to open admin from a phone or tablet on your Wi-Fi">
       <button id="remoteSave">Save</button>
     </form>
-    <label class="check"><input type="checkbox" class="switch" id="remoteOn"> Open admin from your phone</label>
+    <label class="check" data-tip="Allow opening the live admin controls from another device on your Wi-Fi"><input type="checkbox" class="switch" id="remoteOn"> Open admin from your phone</label>
     <p id="remoteText"></p>
     <div id="remoteQr" role="img" aria-label="QR code for the admin address" hidden></div>
   </div>
@@ -683,6 +882,13 @@
   <h2 id="addonToastTitle"></h2>
   <p id="addonToastText" class="note"></p>
   <div class="row"><button type="button" class="primary" id="addonToastYes"></button><button type="button" id="addonToastNo">Later</button></div>
+</aside>
+<aside id="scanning" hidden aria-labelledby="scanningTitle">
+  <div class="head"><h2 id="scanningTitle">Scanning music folders</h2><button type="button" id="scanningMore" aria-expanded="true" aria-controls="scanningBody">Hide</button></div>
+  <div id="scanningBody" style="display:grid;gap:8px">
+    <p id="scanStep" class="note"></p>
+    <div class="run"><div class="bar"><i id="scanBar"></i></div><span id="scanPct"></span></div>
+  </div>
 </aside>
 <aside id="making" hidden aria-labelledby="makingTitle">
   <div class="head"><h2 id="makingTitle">Making songs</h2><button type="button" id="makingMore" aria-expanded="false" aria-controls="makingAll"></button></div>
@@ -697,11 +903,29 @@
   <form id="search">
     <h2 id="findTitle">Add a song</h2>
     <button type="button" id="closeFind">Close</button>
-    <input id="q" maxlength="120" autocomplete="off" aria-label="Song, artist, or YouTube link" placeholder="Song, artist, or YouTube link" autofocus>
+    <div class="search-box">
+      <input id="q" maxlength="120" autocomplete="off" aria-label="Song, artist, or YouTube link" placeholder="Song, artist, or YouTube link" autofocus>
+      <button type="button" id="clearQ" aria-label="Clear search" hidden>×</button>
+    </div>
   </form>
   <div id="matches">
     <div class="group"><h2>In the database</h2><ul id="hits"></ul></div>
-    <div class="group"><h2 id="filesTitle">In your music folder</h2><ul id="files"></ul></div>
+    <div class="group"><h2 id="filesTitle">In your music folder</h2>
+      <div id="bookBar" hidden style="display:grid;gap:8px;margin-bottom:8px">
+        <div id="bookLetters" role="group" aria-label="Browse by letter" style="display:flex;flex-wrap:wrap;gap:4px"></div>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px">
+          <span id="bookInfo" class="note"></span>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0">
+            <select id="bookSort" aria-label="Sort by" style="min-height:36px;padding:4px 8px">
+              <option value="artist">Artist</option>
+              <option value="title">Name</option>
+            </select>
+            <button type="button" id="bookPrev" hidden style="white-space:nowrap">Prev</button>
+            <button type="button" id="bookNext" hidden style="white-space:nowrap">Next</button>
+          </div>
+        </div>
+      </div>
+      <ul id="files"></ul></div>
     <div class="group" id="found" hidden><h2 id="foundTitle"></h2><ul id="results"></ul></div>
   </div>
   <button type="button" id="go"></button>
@@ -722,7 +946,19 @@
     <label class="check"><input type="checkbox" id="askDuet"> Singing as a duet</label>
     <div id="askPartnerBox" hidden><input id="askPartner" maxlength="24" autocomplete="off" placeholder="Other singer’s name" aria-label="Other singer’s name"></div>
     <div class="row" style="align-items:center;gap:10px"><label for="askKey">Key</label><button type="button" id="askKeyDown" aria-label="Lower key" style="min-width:44px;min-height:44px;touch-action:manipulation">−</button><output id="askKeyOut" style="display:inline-block;width:5.5ch;min-width:5.5ch;text-align:center;font-variant-numeric:tabular-nums">0</output><button type="button" id="askKeyUp" aria-label="Raise key" style="min-width:44px;min-height:44px;touch-action:manipulation">+</button><input id="askKey" type="hidden" value="0"></div>
-    <div class="row"><button type="button" id="askCancel" class="cancel">Cancel</button><button type="button" id="askAgain" hidden>Add and make again</button><button class="primary">Add</button></div>
+    <div id="askSwapBox" hidden style="display:grid;gap:6px">
+      <label for="askSwap">Swap with a song in their queue</label>
+      <select id="askSwap" aria-label="Swap with a song in their queue"></select>
+    </div>
+    <div class="row"><button type="button" id="askCancel" class="cancel">Cancel</button><button type="button" id="askAgain" hidden>Add and make again</button><button id="askSubmit" class="primary">Add</button></div>
+  </form>
+</dialog>
+<dialog id="editDlg" aria-labelledby="editTitle" closedby="any">
+  <form id="editForm" style="display:grid;gap:12px;min-width:min(400px, calc(100vw - 64px))">
+    <h2 id="editTitle">Edit song</h2>
+    <label style="display:grid;gap:4px">Title<input id="editSongTitle" maxlength="150" autocomplete="off" required pattern=".*\S.*"></label>
+    <label style="display:grid;gap:4px">Artist<input id="editSongArtist" maxlength="100" autocomplete="off"></label>
+    <div class="row"><button type="button" id="editSwap">Swap</button><button type="button" id="editCancel" class="cancel">Cancel</button><button type="submit" class="primary">Save</button></div>
   </form>
 </dialog>
 <dialog id="session" aria-labelledby="sessionTitle">
@@ -868,29 +1104,44 @@ function fill(id, items, row, empty) {
   else if (label) [...$(id).querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === label && !b.disabled)?.focus();
 }
 
-function tagBadges(tag) {
-  if (!tag) return [];
-  const parts = String(tag).match(/\[[^\]]+\]/g) || [String(tag)];
-  return parts.map((p) => {
-    const raw = p.replace(/^\[|\]$/g, '');
-    const slug = raw.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    return el('span', raw.replace(/-/g, ' '), `tag tag-${slug}`);
-  });
+const KIND_LABEL = { cdg: 'CDG', 'yt-karaoke': 'YT Karaoke', 'yt-generated': 'YT Generated', video: 'Video', generated: 'Generated', yt: 'YT', local: 'Local' };
+function tagBadges(tags, songId = '') {
+  const out = [];
+  if (tags) {
+    if (tags.kind) out.push(el('span', KIND_LABEL[tags.kind] ?? tags.kind, `tag tag-${tags.kind}`));
+    if (tags.brand) out.push(el('span', tags.brand, 'tag'));
+    if (tags.duet) out.push(el('span', 'Duet', 'tag tag-duet'));
+  }
+  if (songId && (state?.sung ?? []).includes(songId)) {
+    const b = el('span', '🔁 Sung', 'tag tag-sung');
+    b.title = 'Already sung this session';
+    out.push(b);
+  }
+  return out;
 }
-function line({ name, colour, title, detail, tag, bad, acts, note }) {
-  const li = el('li'), text = el('div'), box = el('div', null, 'acts');
+function line({ name, colour, title, lead, detail, tags, songId, bad, acts, note }) {
+  const li = el('li'), text = el('div'), body = lead && !name ? el('div') : text, box = el('div', null, 'acts');
   if (name) {
     const who = el('b'), dot = el('i', null, 'dot');
     dot.style.setProperty('--c', GELS[colour].c);
     li.style.setProperty('--c', GELS[colour].c);
     who.append(dot, name);
-    text.append(who, el('span', title));
-  } else text.append(el('b', title));
+    body.append(who, el('span', title));
+  } else {
+    if (lead) { text.className = 'with-lead'; text.append(lead, body); }
+    body.append(el('b', title));
+  }
+  const badges = tagBadges(tags, songId);
   const sm = el('small', null, bad ? 'bad' : '');
-  sm.append(...tagBadges(tag));
+  if (name) sm.append(...badges);
   if (detail) sm.append(detail);
-  text.append(sm);
-  if (note) text.append(el('small', note, 'old')); // a quieter line of its own, under who sings it
+  body.append(sm);
+  if (!name && badges.length) {
+    const row = el('small', null, 'tags');
+    row.append(...badges);
+    body.append(row);
+  }
+  if (note) body.append(el('small', note, 'old')); // a quieter line of its own, under who sings it
   box.append(...acts);
   li.append(text, box);
   return li;
@@ -898,7 +1149,15 @@ function line({ name, colour, title, detail, tag, bad, acts, note }) {
 
 const full = (q) => [q.title, q.artist].filter(Boolean).join(', ');
 // The host's lists, and after them one OpenSing keeps itself: the songs made the old way, to make again.
-const withOld = () => { const old = saved.songs.filter((x) => x.old).map((x) => x.id); return old.length ? [...lists(), { id: 'old', name: `Made the old way (${old.length})`, songs: old }] : lists(); };
+const withOld = () => {
+  const favs = state?.myFavs ?? [];
+  const old = saved.songs.filter((x) => x.old).map((x) => x.id);
+  return [
+    ...(favs.length ? [{ id: 'fav', name: `★ Favorites (${favs.length})`, songs: favs }] : []),
+    ...lists(),
+    ...(old.length ? [{ id: 'old', name: `Made the old way (${old.length})`, songs: old }] : []),
+  ];
+};
 
 function fixes(q) {
   if (q.job?.stage !== 'failed') return [];
@@ -919,6 +1178,7 @@ function showHostCards() {
   if (drawn === hostDrawn) return;
   hostDrawn = drawn;
   $('hostGroup').hidden = !cards.length;
+  $('hostTitle').textContent = cards.length ? `Add-ons (${cards.length})` : 'Add-ons';
   $('hostCards').replaceChildren(...cards.map((c) => {
     const form = document.createElement('form');
     form.className = 'row';
@@ -946,15 +1206,78 @@ const fmtKey = (k) => (k > 0 ? `+${k}` : String(k || 0));
 // What the guest filled in for the fields add-ons added to a request, after the row's own line.
 const withNotes = (q, text) => [text, q.key ? `Key ${fmtKey(q.key)}` : '', ...(q.labels ?? []), ...(q.notes ?? []).map((n) => `${n.label}: ${n.text}`)].filter(Boolean).join(' · ');
 
+function clearVoteSigs() {
+  for (const id of ['queue', 'history', 'hits', 'files', 'adminBookList']) $(id).dataset.sig = '';
+}
+function castVote(songId, v) {
+  const s = saved.songs.find((x) => x.id === songId);
+  const myVotes = (state.myVotes ??= {});
+  const prev = myVotes[songId] || 0;
+  const next = v === prev ? 0 : v;
+  myVotes[songId] = next;
+  if (s) {
+    s.up = Math.max(0, (s.up || 0) + (next === 1 ? 1 : 0) - (prev === 1 ? 1 : 0));
+    s.down = Math.max(0, (s.down || 0) + (next === -1 ? 1 : 0) - (prev === -1 ? 1 : 0));
+  }
+  clearVoteSigs();
+  saved.show();
+  showHits();
+  if (adminBookOpen) showAdminBook();
+  show();
+  send({ type: 'voteSong', id: songId, v });
+}
+function toggleFav(songId) {
+  const favs = (state.myFavs ??= []);
+  const i = favs.indexOf(songId);
+  if (i >= 0) favs.splice(i, 1); else favs.push(songId);
+  clearVoteSigs();
+  saved.setLists(withOld());
+  saved.show();
+  showHits();
+  if (adminBookOpen) showAdminBook();
+  show();
+  send({ type: 'favSong', id: songId });
+}
+function voteButtons(songId, title = '', fallback = null) {
+  const s = saved.songs.find((x) => x.id === songId) ?? fallback;
+  const myV = state?.myVotes?.[songId] || 0;
+  const fav = (state?.myFavs ?? []).includes(songId);
+  const favBtn = button(fav ? '★' : '☆', () => toggleFav(songId), `${fav ? 'Remove favorite' : 'Favorite'}: ${title}`);
+  const upBtn = button(`👍${s?.up ? ` ${s.up}` : ''}`, () => castVote(songId, 1), `Good version: ${title}`);
+  const dnBtn = button(`👎${s?.down ? ` ${s.down}` : ''}`, () => castVote(songId, -1), `Bad version: ${title}`);
+  favBtn.className = 'mini vote-btn fav-btn';
+  upBtn.className = 'mini vote-btn';
+  dnBtn.className = 'mini vote-btn';
+  favBtn.dataset.tip = fav ? 'Remove from favorites' : 'Save to favorites';
+  upBtn.dataset.tip = 'Good version';
+  dnBtn.dataset.tip = 'Bad version';
+  favBtn.setAttribute('aria-pressed', fav);
+  upBtn.setAttribute('aria-pressed', myV === 1);
+  dnBtn.setAttribute('aria-pressed', myV === -1);
+  const wrap = el('div', null, 'votes');
+  wrap.append(favBtn, upBtn, dnBtn);
+  return wrap;
+}
 function queueRow(q, n, list) {
   const about = `${q.singer}, ${q.title}`;
-  const top = button('Top', () => send({ type: 'move', qid: q.qid, to: 0 }), `Move to the top: ${about}`);
-  top.disabled = n === 0;
+  const canSwap = !!(state.current && state.rest && !q.job);
+  const top = button(n === 0 && canSwap ? 'Swap' : 'Top', () => send({ type: 'move', qid: q.qid, to: 0 }), n === 0 && canSwap ? `Swap with current song: ${about}` : `Move to the top: ${about}`);
+  top.disabled = n === 0 && !canSwap;
+  const upNext = (!state.current || !state.rest) ? state.queue.find((x) => !x.job) : null;
+  const gapSec = state.set?.gap ?? 30;
+  const p = player();
+  let waitSec = state.current
+    ? (state.rest?.left != null ? state.rest.left + (state.current.duration || 210)
+      : (p && p.dur > 0) ? Math.max(0, p.dur - (p.phase === 'playing' ? p.pos + (performance.now() - heard) / 1000 : p.pos))
+      : (state.current.duration || 210)) + gapSec
+    : 0;
+  for (let i = 0; i < n; i++) waitSec += (state.queue[i].duration || 210) + gapSec;
+  const detail = q.job ? status(q) : q === upNext ? 'Up next' : `Up In ~${Math.max(1, Math.round(waitSec / 60))} min`;
   const li = line({
-    name: q.singer, colour: q.colour, title: full(q), tag: q.tag, detail: withNotes(q, status(q)), bad: q.job?.stage === 'failed',
+    name: q.singer, colour: q.colour, title: full(q), tags: q.tags, detail: withNotes(q, detail), bad: q.job?.stage === 'failed',
     // then a button from each add-on that has one for the host, and the host's own
     acts: [...fixes(q), ...(state.hostButtons ?? []).map((b) => button(b.label, () => send({ type: 'hostPress', addon: b.id, qid: q.qid }), `${b.label}: ${about}`)),
-      top, button('Remove', () => send({ type: 'remove', qid: q.qid }), `Remove: ${about}`)],
+      voteButtons(q.song, full(q)), top, button('Remove', () => send({ type: 'remove', qid: q.qid }), `Remove: ${about}`)],
   });
   li.dataset.qid = q.qid;
   li.tabIndex = 0;
@@ -1001,8 +1324,8 @@ const HOW = { sung: 'Sung', skipped: 'Skipped', removed: 'Removed' };
 function historyRow(h) {
   const time = new Date(h.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   return line({
-    name: h.singer, colour: h.colour, title: full(h), tag: h.tag, detail: `${HOW[h.how]} at ${time}`,
-    acts: [button('Put back', () => send({ type: 'again', hid: h.hid }), `Put back in the queue: ${h.singer}, ${h.title}`)],
+    name: h.singer, colour: h.colour, title: full(h), tags: h.tags, detail: `${HOW[h.how]} at ${time}`,
+    acts: [voteButtons(h.song, full(h)), button('Put back', () => send({ type: 'again', hid: h.hid }), `Put back in the queue: ${h.singer}, ${h.title}`)],
   });
 }
 
@@ -1010,7 +1333,7 @@ function pendingRow(q) {
   const yes = button('Accept', () => send({ type: 'approve', qid: q.qid }), `Accept: ${q.singer}, ${q.title}`);
   yes.className = 'primary';
   return line({
-    name: q.singer, colour: q.colour, title: full(q), tag: q.tag, detail: withNotes(q, 'Wants to sing this'),
+    name: q.singer, colour: q.colour, title: full(q), tags: q.tags, detail: withNotes(q, q.repeat ? 'Already sung this session — wants to sing it again' : 'Wants to sing this'),
     acts: [yes, button('Decline', () => send({ type: 'decline', qid: q.qid }), `Decline: ${q.singer}, ${q.title}`)],
   });
 }
@@ -1032,6 +1355,32 @@ $('askDuet').onchange = () => {
   if (!on) $('askPartner').value = '';
 };
 
+function showAskSwap() {
+  const typed = $('askName').value.trim().toLowerCase();
+  const mine = typed ? (state?.queue ?? []).filter((q) => {
+    const s = (q.singer || '').trim().toLowerCase();
+    return s === typed || s.startsWith(`${typed} & `);
+  }) : [];
+  if (!mine.length) {
+    $('askSwapBox').hidden = true;
+    $('askSwap').replaceChildren();
+    $('askSubmit').textContent = 'Add';
+    return;
+  }
+  const prev = $('askSwap').value;
+  $('askSwap').replaceChildren(
+    Object.assign(document.createElement('option'), { value: '', textContent: 'Add to queue as another song' }),
+    ...mine.map((q) => Object.assign(document.createElement('option'), {
+      value: String(q.qid),
+      textContent: `Swap: ${q.title}${q.artist ? ' — ' + q.artist : ''}`,
+    })),
+  );
+  if (mine.some((q) => String(q.qid) === prev)) $('askSwap').value = prev;
+  $('askSwapBox').hidden = false;
+  $('askSubmit').textContent = $('askSwap').value ? 'Swap song' : 'Add';
+}
+$('askSwap').onchange = () => { $('askSubmit').textContent = $('askSwap').value ? 'Swap song' : 'Add'; };
+
 // Every song asks who's singing it.
 function add(song) {
   $('askSong').textContent = full(song);
@@ -1039,19 +1388,22 @@ function add(song) {
   $('askDuet').checked = false;
   $('askDuet').onchange();
   setAskKey(0);
+  showAskSwap();
   // A song made the old way can be made again as it is added: the second button, there only for those.
   $('askOld').hidden = $('askAgain').hidden = !song.old;
   $('askAgain').onclick = () => { if ($('askForm').reportValidity()) { remade = true; $('askForm').requestSubmit(); } };
   let remade = false;
   $('askForm').onsubmit = (e) => {
     e.preventDefault();
-    if (!send({ type: 'add', id: song.id, title: song.title, artist: song.artist, ext: song.ext, name: $('askName').value.trim(), key: Number($('askKey').value), duet: $('askDuet').checked, partner: $('askPartner').value.trim() })) return;
+    const swapQid = $('askSwap').value ? Number($('askSwap').value) : null;
+    if (!send({ type: 'add', id: song.id, title: song.title, artist: song.artist, duration: song.duration, ext: song.ext, brand: song.brand, name: $('askName').value.trim(), key: Number($('askKey').value), duet: $('askDuet').checked, partner: $('askPartner').value.trim(), ...(swapQid && { swapQid }) })) return;
     if (remade) send({ type: 'remake', id: song.id });
     $('ask').close();
     $('find').close();
     $('q').value = '';
     type();
-    scrollTo({ top: 0, behavior: 'smooth' });
+    // On a phone the list is long and the queue is at the top; on a big screen, stay where the host was.
+    if (remote || matchMedia('(max-width: 700px)').matches) scrollTo({ top: 0 });
   };
   singerAt = -1;
   $('ask').showModal();
@@ -1081,9 +1433,10 @@ function takeSinger(name) {
   $('askName').value = name;
   singerAt = -1;
   showSingers(false);
+  showAskSwap();
   $('askName').focus();
 }
-$('askName').addEventListener('input', () => { singerAt = -1; showSingers(true); }); // typing opens it, narrowed
+$('askName').addEventListener('input', () => { singerAt = -1; showSingers(true); showAskSwap(); }); // typing opens it, narrowed
 $('askOpen').onclick = () => { singerAt = -1; showSingers(!singersOpen); $('askName').focus(); };
 $('askOpen').onmousedown = (e) => e.preventDefault(); // the cursor stays in the box
 $('askSingers').onmousedown = (e) => e.preventDefault(); // scrolling or pressing in the list keeps the cursor in the box, so the list stays
@@ -1108,11 +1461,14 @@ $('askCancel').onclick = () => $('ask').close();
 /* ---- Songs: the catalogue, and the lists as ways of looking at it ---- */
 const lists = () => state?.lists ?? [];
 const edit = (op, id, more) => send({ type: 'list', op, id, ...more });
-const about = (s) => `${s.artist}, ${mins(s.duration)}${s.lyrics === 'check' ? ', check the timing' : s.lyrics === 'none' ? ', no lyrics' : s.lyrics === 'cdg' ? ', karaoke file (CD+G)' : s.lyrics === 'video' ? ', karaoke video' : ''}`;
+const about = (s) => `${s.artist}, ${mins(s.duration)}${s.lyrics === 'check' ? ', check the timing' : s.lyrics === 'none' ? ', no lyrics' : ''}`;
 // A button that is a picture, with its name as a tooltip and for screen readers.
 const ICONS = {
   lists: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   again: '<path d="M21 12a9 9 0 1 1-3-6.7"/><path d="M21 3v6h-6"/>',
+  duet: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  solo: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
   bin: '<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v5M14 11v5"/>',
 };
 function icon(name, tip, onclick, label) {
@@ -1125,7 +1481,9 @@ function icon(name, tip, onclick, label) {
 const songRow = (s, more = true) => {
   const go = button('Add', () => add(s), `Add: ${full(s)}`);
   go.className = 'primary';
-  const acts = [go];
+  const addBtn = button('Add', () => add(s), `Add: ${full(s)}`);
+  addBtn.dataset.tip = 'Add to the queue';
+  const acts = [voteButtons(s.id, full(s)), addBtn];
   const l = more && lists().find((x) => x.id === saved.chosen);
   const icons = el('div', null, 'icons');
   if (more) {
@@ -1138,20 +1496,65 @@ const songRow = (s, more = true) => {
     }, `Delete: ${full(s)}`);
     gone.classList.add('danger');
     icons.append(icon('lists', 'Lists', () => pick(s), `Lists: ${full(s)}`),
-      icon('again', 'Make again', () => { send({ type: 'remake', id: s.id }); say(`${s.title} will be made again. It plays as it is until then.`); }, `Make again: ${full(s)}`), gone);
+      icon('edit', 'Edit title & artist', () => openEdit(s), `Edit title and artist: ${full(s)}`),
+      ...(s.lyrics !== 'cdg' && (s.lyrics !== 'video' || s.tags?.source === 'youtube')
+        ? [icon('again', 'Make again', () => { send({ type: 'remake', id: s.id }); say(`${s.title} will be made again. It plays as it is until then.`); }, `Make again: ${full(s)}`)]
+        : []),
+      ...(!['cdg', 'video'].includes(s.lyrics)
+        ? [s.tags?.duet
+          ? icon('solo', 'Make as single singer', () => { send({ type: 'remake', id: s.id, duet: false }); say(`${s.title} will be made again as a single-singer song. It plays as it is until then.`); }, `Make ${full(s)} as a single singer`)
+          : icon('duet', 'Make as duet', () => { send({ type: 'remake', id: s.id, duet: true }); say(`${s.title} will be made again as a duet. It plays as it is until then.`); }, `Make ${full(s)} as a duet`)]
+        : []),
+      gone);
   }
-  if (l && !$('filter').value.trim()) acts.push(button('Remove', () => edit('remove', l.id, { song: s.id }), `Remove from ${l.name}: ${full(s)}`));
-  const li = line({ title: s.title, detail: about(s), bad: s.lyrics === 'check' || s.lyrics === 'none', acts: more ? [icons, ...acts.reverse()] : acts, note: s.old ? 'Made the old way' : '' });
+  if (l && !$('filter').value.trim()) {
+    const rm = button('Remove', () => edit('remove', l.id, { song: s.id }), `Remove from ${l.name}: ${full(s)}`);
+    rm.dataset.tip = 'Remove from this list (keeps the song in your library)';
+    acts.push(rm);
+  }
+  const li = line({ title: s.title, tags: s.tags, songId: s.id, detail: about(s), bad: s.lyrics === 'check' || s.lyrics === 'none', acts: more ? [icons, ...acts.reverse()] : acts, note: s.old ? 'Made the old way' : '' });
   if (more) li.classList.add('song');
   return li;
 };
 const saved = songList({ input: $('filter'), chips: $('chips'), list: $('songs'), failed: say, row: (s) => songRow(s), auth: () => ({ Authorization: `Bearer ${key}` }) });
 
+let editingSongId = null;
+function openEdit(s) {
+  editingSongId = s.id;
+  $('editSongTitle').value = s.title || '';
+  $('editSongArtist').value = s.artist || '';
+  $('editDlg').showModal();
+  $('editSongTitle').focus();
+}
+$('editSwap').onclick = () => {
+  const t = $('editSongTitle').value;
+  $('editSongTitle').value = $('editSongArtist').value;
+  $('editSongArtist').value = t;
+};
+$('editCancel').onclick = () => $('editDlg').close();
+$('editForm').onsubmit = (e) => {
+  e.preventDefault();
+  if (!editingSongId) return;
+  const title = $('editSongTitle').value.trim(), artist = $('editSongArtist').value.trim();
+  if (!title) return;
+  if (send({ type: 'editSong', id: editingSongId, title, artist })) {
+    for (const list of [fileHits, bookData?.items]) {
+      const item = Array.isArray(list) ? list.find((x) => x.id === editingSongId) : null;
+      if (item) { item.title = title; item.artist = artist; }
+    }
+    if ($('find').open) showFiles();
+    if (adminBookOpen) showAdminBook();
+    $('editDlg').close();
+  }
+};
+
 async function loadSongs() {
   await saved.load();
   saved.setLists(withOld()); // which are old is known once the songs are
+  clearVoteSigs();
   showHits();
   showListBar();
+  if (state) show();
   $('songsTitle').textContent = `Songs (${saved.songs.length})`;
 }
 
@@ -1242,43 +1645,193 @@ function openFind(text) {
 
 function resultRow(s) {
   const have = saved.songs.some((x) => x.id === s.id);
-  const acts = [button('Add', () => add(s), `Add: ${full(s)}`)];
-  if (!have && !remote) {
-    acts.push(button('Save for later', () => {
-      if (send({ type: 'make', items: [{ id: s.id, title: s.title, artist: s.artist }] })) say(`${s.title} will be made and saved.`);
-    }, `Save for later: ${full(s)}`));
+  const editable = have || /^f[A-Za-z0-9_-]{10}$/.test(s.id || '');
+  const lead = editable ? icon('edit', 'Edit title & artist', () => openEdit(s), `Edit title and artist: ${full(s)}`) : null;
+  const acts = [];
+  if (/^[\w-]{11}$/.test(s.id || '')) acts.push(voteButtons(s.id, full(s), s));
+  const addBtn = button('Add', () => add(s), `Add: ${full(s)}`);
+  addBtn.dataset.tip = 'Add to the queue';
+  acts.push(addBtn);
+  if (!remote) {
+    const b = have
+      ? Object.assign(button('Ready to sing', null, `Ready to sing: ${full(s)}`), { disabled: true })
+      : button('Save for later', () => {
+          if (send({ type: 'make', items: [{ id: s.id, title: s.title, artist: s.artist }] })) say(`${s.title} will be made and saved.`);
+        }, `Save for later: ${full(s)}`);
+    b.dataset.tip = have ? 'Already saved in your library and ready to queue' : 'Make and save this song without queueing';
+    acts.push(b);
   }
-  return line({ title: s.title, detail: `${s.artist}, ${mins(s.duration)}${s.kind === 'cdg' ? ', karaoke file (CD+G)' : s.kind === 'video' ? ', karaoke video' : s.kind ? `, ${s.kind}` : ''}${have ? ', ready to sing' : ''}`, acts });
+  const tags = { ...(s.kind && { kind: s.kind }), ...(s.brand && { brand: s.brand }) };
+  return line({ title: s.title, lead, songId: s.id, tags: Object.keys(tags).length ? tags : undefined, detail: `${s.artist}, ${mins(s.duration)}`, acts });
 }
 
 // Saved songs and the music folder show as you type. The external search only runs when asked.
 let fileHits = [], fileQ = '', filesTimer, folderReach;
+let bookData = null, bookLetter = '', bookPage = 0, bookLoaded = false, bookSort = 'artist', bookQ = '', adminBookOpen = false, bookFilterTimer;
+const BOOK_LETTERS = ['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), '#'];
+function askBook(letter = bookLetter, page = null, sort = bookSort, q = bookQ) {
+  bookLetter = letter;
+  bookPage = page ?? 0;
+  bookSort = sort;
+  bookQ = q;
+  bookLoaded = true;
+  for (const row of [$('bookLetters'), $('adminBookLetters')]) {
+    for (const b of row.children) b.setAttribute('aria-pressed', b.dataset.letter === bookLetter);
+  }
+  $('bookSort').value = $('adminBookSort').value = bookSort;
+  $('bookInfo').textContent = $('adminBookInfo').textContent = 'Loading…';
+  send({ type: 'browse', letter: bookLetter, ...(page !== null && { page }), sort: bookSort, ...(bookQ && { q: bookQ }) });
+}
+for (const [lettersId, sortId, prevId, nextId] of [
+  ['bookLetters', 'bookSort', 'bookPrev', 'bookNext'],
+  ['adminBookLetters', 'adminBookSort', 'adminBookPrev', 'adminBookNext'],
+]) {
+  $(sortId).onchange = () => askBook(bookLetter, null, $(sortId).value);
+  $(lettersId).append(...BOOK_LETTERS.map((l) => {
+    const b = button(l || 'All', () => askBook(l, null), l ? `Browse ${l}` : 'Browse all');
+    b.dataset.letter = l;
+    b.dataset.tip = l ? `Jump to songs starting with ${l}` : 'Show all songs';
+    b.setAttribute('aria-pressed', l === '');
+    return b;
+  }));
+  $(prevId).onclick = () => bookData && bookData.page > 0 && askBook(bookLetter, bookData.page - 1);
+  $(nextId).onclick = () => bookData && bookData.page + 1 < bookData.pages && askBook(bookLetter, bookData.page + 1);
+}
+function renderBookView(infoId, prevId, nextId, listId) {
+  if (!bookData) return fill(listId, [], resultRow, '');
+  const info = bookData.total ? `${bookData.total} song${bookData.total === 1 ? '' : 's'} · Page ${bookData.page + 1} of ${bookData.pages}` : 'No songs match.';
+  const noPrev = bookData.page <= 0, noNext = bookData.page + 1 >= bookData.pages;
+  $(infoId).textContent = info;
+  $(prevId).hidden = noPrev;
+  $(nextId).hidden = noNext;
+  if (listId === 'adminBookList') {
+    $('adminBookInfo2').textContent = info;
+    $('adminBookPrev2').hidden = noPrev;
+    $('adminBookNext2').hidden = noNext;
+  }
+  return fill(listId, bookData.items ?? [], resultRow, bookData.items ? 'No songs under this letter.' : 'Your music folder can’t be found on this computer. Choose it again in Settings.');
+}
+$('adminBookPrev2').onclick = () => { if (bookData && bookData.page > 0) { askBook(bookLetter, bookData.page - 1); scrollTo({ top: 0, behavior: 'smooth' }); } };
+$('adminBookNext2').onclick = () => { if (bookData && bookData.page + 1 < bookData.pages) { askBook(bookLetter, bookData.page + 1); scrollTo({ top: 0, behavior: 'smooth' }); } };
+$('toTop').onclick = () => scrollTo({ top: 0, behavior: 'smooth' });
+addEventListener('scroll', () => { $('toTop').hidden = scrollY <= 240; }, { passive: true });
+function showAdminBook() {
+  $('viewSavedSongs').setAttribute('aria-pressed', !adminBookOpen);
+  $('viewAdminBook').setAttribute('aria-pressed', adminBookOpen);
+  $('savedSongsView').hidden = adminBookOpen;
+  $('filter').hidden = adminBookOpen;
+  $('adminBookFilter').hidden = !adminBookOpen;
+  $('adminBook').hidden = !adminBookOpen;
+  if (!adminBookOpen) return;
+  if (!state?.helper) {
+    $('adminBookInfo').textContent = '';
+    $('adminBookPrev').hidden = $('adminBookNext').hidden = true;
+    return fill('adminBookList', [], resultRow, 'The helper is off, so the Song Book can’t be read.');
+  }
+  const q = $('adminBookFilter').value.trim();
+  if (!bookLoaded || bookQ !== q) askBook(bookLetter, q ? 0 : null, bookSort, q);
+  renderBookView('adminBookInfo', 'adminBookPrev', 'adminBookNext', 'adminBookList');
+}
+$('adminBookFilter').oninput = () => {
+  clearTimeout(bookFilterTimer);
+  bookFilterTimer = setTimeout(() => {
+    if (adminBookOpen && state?.helper) askBook(bookLetter, 0, bookSort, $('adminBookFilter').value.trim());
+  }, 200);
+};
+$('viewSavedSongs').onclick = () => {
+  if (!adminBookOpen) return;
+  adminBookOpen = false;
+  showAdminBook();
+};
+$('viewAdminBook').onclick = () => {
+  if (adminBookOpen) return;
+  adminBookOpen = true;
+  showAdminBook();
+};
+function setCompactSongs(on) {
+  document.body.classList.toggle('compact', on);
+  $('compactSongs').setAttribute('aria-pressed', on);
+  store.set('compactSongs', on ? '1' : '');
+}
+$('compactSongs').onclick = () => setCompactSongs(!document.body.classList.contains('compact'));
+if (store.get('compactSongs') === '1') setCompactSongs(true);
+function setNoTips(on) {
+  document.body.classList.toggle('no-tips', on);
+  $('noTips').checked = on;
+  store.set('noTips', on ? '1' : '');
+  if (on) hideTip();
+}
+const tipEl = $('tip');
+let tipTarget = null;
+function hideTip() {
+  tipTarget = null;
+  tipEl.hidden = true;
+  try { if (tipEl.matches(':popover-open')) tipEl.hidePopover(); } catch {}
+}
+function showTip(el) {
+  if (document.body.classList.contains('no-tips')) return hideTip();
+  const target = el?.closest?.('[data-tip]');
+  const text = target?.getAttribute('data-tip');
+  if (!target || !text) return hideTip();
+  tipTarget = target;
+  tipEl.textContent = text;
+  tipEl.className = target.classList.contains('state') ? (target.classList.contains('bad') ? 'bad' : 'ok') : '';
+  tipEl.hidden = false;
+  try { if (!tipEl.matches(':popover-open')) tipEl.showPopover(); } catch {}
+  const r = target.getBoundingClientRect();
+  const w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+  const left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2));
+  const top = r.bottom + 8 + h <= innerHeight - 8 ? r.bottom + 8 : Math.max(8, r.top - h - 8);
+  tipEl.style.left = `${left}px`;
+  tipEl.style.top = `${top}px`;
+}
+document.addEventListener('pointerover', (e) => { if (e.pointerType !== 'touch') showTip(e.target); });
+document.addEventListener('pointerout', (e) => { if (tipTarget && !tipTarget.contains(e.relatedTarget)) hideTip(); });
+document.addEventListener('focusin', (e) => showTip(e.target));
+document.addEventListener('focusout', hideTip);
+addEventListener('scroll', hideTip, { passive: true, capture: true });
+$('noTips').onchange = () => setNoTips($('noTips').checked);
+if (store.get('noTips') === '1') setNoTips(true);
 function showFiles() {
   const q = $('q').value.trim();
   if (!state.set.folder && !state.machine?.stores) { // with an add-on's store there is something to search without one
+    $('bookBar').hidden = true;
     $('files').dataset.sig = '';
     const pick = async () => { const folder = await window.opensing.chooseFolder(); if (folder) send({ type: 'set', folder }); };
     return $('files').replaceChildren(line({ title: 'Choose the folder with your music', detail: inApp ? 'Songs are made from its audio files.' : 'Enter the folder path in Settings → Music folder.', acts: inApp ? [button('Choose a folder', pick)] : [] }));
   }
   // With no music folder, this part is what the add-ons keep.
   $('filesTitle').textContent = state.set.folder ? 'In your music folder' : 'Kept by your add-ons';
-  if (!state.helper) return fill('files', [], resultRow, 'The helper is off, so this can’t be searched.');
-  if (q.length < 2) return fill('files', [], resultRow, state.set.folder ? 'Type to search your music folder.' : 'Type to search.');
+  if (!state.helper) { $('bookBar').hidden = true; return fill('files', [], resultRow, 'The helper is off, so this can’t be searched.'); }
+  if (q.length < 2) {
+    if (!state.set.folder) { $('bookBar').hidden = true; return fill('files', [], resultRow, 'Type to search.'); }
+    $('bookBar').hidden = false;
+    if (!bookLoaded || bookQ !== '') askBook('', 0, bookSort, '');
+    return renderBookView('bookInfo', 'bookPrev', 'bookNext', 'files');
+  }
+  $('bookBar').hidden = true;
   if (fileQ !== q) return; // still waiting for the helper
   fill('files', fileHits ?? [], resultRow, fileHits ? (state.set.folder ? 'No songs in your music folder match.' : 'No songs match.') : 'Your music folder can’t be found on this computer. Choose it again in Settings.');
 }
 function askFiles() {
   clearTimeout(filesTimer);
   const q = $('q').value.trim();
-  // The music folder, and what add-ons' stores have: either is enough to ask.
-  if (q.length >= 2 && (state.set.folder || state.machine?.stores) && state.helper) filesTimer = setTimeout(() => send({ type: 'files', q }), 200);
+  // The music folder, and what add-ons' stores have: either is enough to ask (skip for YouTube links).
+  if (q.length >= 2 && !YT_URL.test(q) && (state.set.folder || state.machine?.stores) && state.helper) filesTimer = setTimeout(() => send({ type: 'files', q }), 200);
   showFiles();
 }
 function showHits() {
-  const q = $('q').value.trim(), hits = q ? matching(saved.songs, q) : [];
-  fill('hits', hits, (s) => songRow(s, false), q ? 'No saved songs match.' : 'Type to search your saved songs.');
-  showFiles();
-  const isYt = YT_URL.test(q);
+  $('clearQ').hidden = !$('q').value;
+  const q = $('q').value.trim(), isYt = YT_URL.test(q), hits = q && !isYt ? matching(saved.songs, q) : [];
+  $('find').classList.toggle('yt', isYt);
+  $('hits').closest('.group').hidden = isYt;
+  $('files').closest('.group').hidden = isYt;
+  if (isYt) $('search').after($('go'));
+  else $('matches').after($('go'));
+  if (!isYt) {
+    fill('hits', hits, (s) => songRow(s, false), q ? 'No saved songs match.' : 'Type to search your saved songs.');
+    showFiles();
+  }
   // Search externally is the secret: only once it's unlocked and the add-on is installed; YouTube links always work.
   $('go').hidden = !isYt && !state.external;
   $('go').className = (isYt || (q && !hits.length && !(fileQ === q && fileHits?.length))) ? 'primary' : '';
@@ -1293,6 +1846,11 @@ function type() { // the search has changed, so the external results no longer m
   $('results').replaceChildren();
   endSearch();
 }
+$('clearQ').onclick = () => {
+  $('q').value = '';
+  $('q').dispatchEvent(new Event('input', { bubbles: true }));
+  $('q').focus();
+};
 
 function searchExternally() {
   const q = $('q').value.trim();
@@ -1346,7 +1904,7 @@ function makingDetail(x) {
 }
 function makingRow(x) {
   const acts = fixes(x);
-  if (!x.qid && x.job.stage !== 'working') acts.push(button('Remove', () => send({ type: 'unmake', id: x.song }), `Don’t make ${x.title}`));
+  if (!remote) acts.push(button('Cancel', () => send({ type: 'cancelMake', id: x.song }), `Cancel making ${x.title}`));
   return line({ title: full(x), detail: makingDetail(x), bad: x.job.stage === 'failed', acts });
 }
 function showMaking() {
@@ -1381,6 +1939,13 @@ function tickMaking() {
   run.querySelector('span').textContent = on && job.took !== undefined ? mins(job.took + (performance.now() - heard) / 1000) : '';
 }
 $('makingMore').onclick = () => { makingOpen = !makingOpen; showMaking(); };
+let scanningOpen = true;
+function showScanningDrawer() {
+  $('scanningBody').hidden = !scanningOpen;
+  $('scanningMore').textContent = scanningOpen ? 'Hide' : 'Show';
+  $('scanningMore').setAttribute('aria-expanded', scanningOpen);
+}
+$('scanningMore').onclick = () => { scanningOpen = !scanningOpen; showScanningDrawer(); };
 
 /* ---- the TV preview: the TV page itself, silent, drawn at full size and scaled down ---- */
 function startPreview() {
@@ -1396,27 +1961,50 @@ function zoom(on) {
   document.body.classList.toggle('zoom', on);
   $('zoom').setAttribute('aria-pressed', on);
   $('zoom').textContent = on ? 'Close preview' : 'Expand';
+  $('zoom').dataset.tip = on ? 'Shrink the TV preview back to normal size' : 'Expand the TV preview to fill the screen';
+  if (typeof tipTarget !== 'undefined' && tipTarget === $('zoom')) hideTip();
 }
 $('zoom').onclick = () => zoom(!document.body.classList.contains('zoom'));
 $('screen').onclick = () => zoom(!document.body.classList.contains('zoom'));
+function setPreviewHidden(hidden) {
+  if (hidden) zoom(false);
+  document.body.classList.toggle('preview-hidden', hidden);
+  $('showPreview').hidden = !hidden;
+  $('hidePreview').setAttribute('aria-expanded', !hidden);
+  store.set('hidePreview', hidden ? '1' : '');
+}
+$('hidePreview').onclick = () => setPreviewHidden(true);
+$('showPreview').onclick = () => setPreviewHidden(false);
+if (store.get('hidePreview') === '1') setPreviewHidden(true);
 
 /* ---- now singing ---- */
 // The TV's report is only about the song it has loaded.
 const player = () => (state.player && (state.player.take === state.take || state.player.phase === 'locked') ? state.player : null);
 
+let restNudgeTake = null;
 function showTime() {
   const p = state && player();
   tickMaking();
   if (state?.rest) {
-    const left = state.rest.left === null ? null : Math.max(0, Math.ceil(state.rest.left - (performance.now() - heard) / 1000));
+    const rawLeft = state.rest.left === null ? null : state.rest.left - (performance.now() - heard) / 1000;
+    const left = rawLeft === null ? null : Math.max(0, Math.ceil(rawLeft));
     $('clock').textContent = left === null ? '' : `Starts in ${mins(left)}`;
     $('bar').firstElementChild.style.transform = 'scaleX(0)';
+    $('bar').setAttribute('aria-valuenow', 0);
+    $('bar').setAttribute('aria-valuetext', $('clock').textContent);
+    if (rawLeft !== null && rawLeft <= -1.5 && state.current && !state.playing && restNudgeTake !== state.take) {
+      restNudgeTake = state.take;
+      send({ type: 'play', qid: state.current.qid, on: true });
+    }
     return;
   }
   const dur = p?.dur || 0;
   const pos = Math.min(dur, (p?.pos || 0) + (p?.phase === 'playing' ? (performance.now() - heard) / 1000 : 0));
   $('clock').textContent = dur ? `${mins(pos)} of ${mins(dur)}` : '';
   $('bar').firstElementChild.style.transform = `scaleX(${dur ? pos / dur : 0})`;
+  // A screen reader hears where the song is, as the bar shows it.
+  $('bar').setAttribute('aria-valuenow', dur ? Math.round(pos / dur * 100) : 0);
+  $('bar').setAttribute('aria-valuetext', $('clock').textContent);
 }
 
 // Where songs are made: this computer, or somewhere an add-on makes them.
@@ -1440,25 +2028,37 @@ async function appTask(note, buttons, waiting, run, say) {
 function showSettings() {
   const folderList = foldersOf(state.set.folder);
   $('folderText').textContent = folderList.length ? '' : inApp ? 'No folders chosen yet. Add a folder with your music.' : 'No folders chosen yet. Add a folder path on this computer below.';
-  $('folderList').replaceChildren(...folderList.map((f) => {
+  fill('folderList', folderList, (f) => {
     const li = el('li', null);
     li.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0';
     li.append(el('span', f), button('Remove', () => send({ type: 'set', folder: folderList.filter((x) => x !== f).join('\n') }), `Remove folder ${f}`));
     return li;
-  }));
+  }, '');
   $('folderClear').hidden = !folderList.length;
   $('folderChoose').textContent = folderList.length ? 'Add another folder' : 'Add a folder';
   $('folderForm').hidden = inApp;
   $('folderClearWeb').hidden = !folderList.length;
+  $('folderScanRow').hidden = !folderList.length;
+  $('folderRefresh').value = String(state.set.folderRefresh ?? 0);
+  $('folderRescan').disabled = !state.helper;
   for (const el of document.querySelectorAll('.app-only')) el.hidden = !inApp;
   showAddons();
   $('bananaState').hidden = !state.set.banana;
-  $('bgClear').hidden = !state.set.bgPlaylist;
+  $('bgOn').checked = !!(state.set.bgPlaylist && state.set.bgOn !== false);
+  $('bgOn').disabled = !state.set.bgPlaylist;
   if (document.activeElement !== $('bgPlaylist')) $('bgPlaylist').value = state.set.bgPlaylist || '';
+  $('bgShuffle').checked = state.set.bgShuffle !== false;
+  $('bgResume').checked = state.set.bgResume !== false;
+  if (document.activeElement !== $('bgSkipIntro')) $('bgSkipIntro').value = String(state.set.bgSkipIntro ?? 0);
+  $('bgFade').value = String(state.set.bgFade ?? 2);
   const brand = state.set.brand || '';
   document.title = `${brand || 'OpenSing'} admin`;
+  $('brandLogo').textContent = brand || 'OpenSing';
   $('brandReset').hidden = !brand;
   if (document.activeElement !== $('brandInput')) $('brandInput').value = brand;
+  $('historyOn').checked = state.set.historyOn !== false;
+  $('historyPin').checked = !!state.set.historyPin;
+  $('historyDays').value = String(state.set.historyDays ?? 0);
   $('remoteOn').checked = state.remote.on;
   $('remoteQr').hidden = !state.remote.on;
   const adminAt = `http://${joinAt}/admin`;
@@ -1470,9 +2070,11 @@ function showSettings() {
   $('remoteSave').textContent = state.remote.set ? 'Change the password' : 'Save the password';
   $('remoteText').textContent = !state.remote.set ? 'Set a password first.' : state.remote.on ? `On: scan this with your phone, on the same Wi-Fi, or open http://${joinAt}/admin. Then type the password.` : 'Off: only this computer can open admin.';
   $('searchMore').hidden = !state.external; // the secret, unlocked, with an add-on that searches
+  $('songsMode').hidden = !state.set.folder;
+  if (!state.set.folder && adminBookOpen) { adminBookOpen = false; showAdminBook(); }
   // A folder chosen, or the helper back, while Add song is open: search the folder again.
   const reach = `${state.set.folder}|${state.helper}`;
-  if (reach !== folderReach) { folderReach = reach; if ($('find').open) askFiles(); }
+  if (reach !== folderReach) { folderReach = reach; if ($('find').open) askFiles(); if (adminBookOpen) showAdminBook(); }
   $('version').textContent = `OpenSing ${state.version ?? ''}`;
 }
 const foldersOf = (v) => String(v || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
@@ -1488,15 +2090,29 @@ $('brandForm').onsubmit = (e) => {
 };
 $('brandReset').onclick = () => send({ type: 'set', brand: '' });
 
-$('moreTime').onclick = () => send({ type: 'moreTime' });
+$('moreTime').onclick = () => send({ type: 'moreTime', take: state.take });
 for (const b of $('overlap').children) b.onclick = () => send({ type: 'set', overlap: Number(b.dataset.overlap) });
 $('twoPass').onchange = () => send({ type: 'set', twoPass: $('twoPass').checked });
+$('duetLookup').onchange = () => send({ type: 'set', duetLookup: $('duetLookup').checked });
+$('normalize').onchange = () => send({ type: 'set', normalize: $('normalize').checked });
+$('normalizeTarget').onchange = () => send({ type: 'set', normalizeTarget: Number($('normalizeTarget').value) });
 $('bgSkip').onclick = () => send({ type: 'skipBg' });
+$('bgOn').onchange = () => send({ type: 'set', bgOn: $('bgOn').checked });
 $('bgForm').onsubmit = (e) => {
   e.preventDefault();
-  send({ type: 'set', bgPlaylist: $('bgPlaylist').value.trim() });
+  const val = $('bgPlaylist').value.trim();
+  send({ type: 'set', bgPlaylist: val, ...(val && { bgOn: true }) });
 };
-$('bgClear').onclick = () => send({ type: 'set', bgPlaylist: '' });
+$('bgFolderChoose').onclick = async () => {
+  const folder = await window.opensing.chooseFolder();
+  if (!folder) return;
+  $('bgPlaylist').value = folder;
+  send({ type: 'set', bgPlaylist: folder, bgOn: true });
+};
+$('bgShuffle').onchange = () => send({ type: 'set', bgShuffle: $('bgShuffle').checked });
+$('bgResume').onchange = () => send({ type: 'set', bgResume: $('bgResume').checked });
+$('bgSkipIntro').onchange = () => send({ type: 'set', bgSkipIntro: Number($('bgSkipIntro').value) || 0 });
+$('bgFade').onchange = () => send({ type: 'set', bgFade: Number($('bgFade').value) || 2 });
 
 $('folderClear').onclick = () => send({ type: 'set', folder: '' });
 $('folderForm').onsubmit = (e) => {
@@ -1507,6 +2123,16 @@ $('folderForm').onsubmit = (e) => {
   if (send({ type: 'set', folder: next.join('\n') })) $('folderInput').value = '';
 };
 $('folderClearWeb').onclick = () => send({ type: 'set', folder: '' });
+$('folderRefresh').onchange = () => send({ type: 'set', folderRefresh: Number($('folderRefresh').value) });
+$('folderRescan').onclick = () => {
+  if (!send({ type: 'rescan' })) return;
+  $('folderRescan').disabled = true;
+  $('folderScanNote').textContent = 'Scanning…';
+  $('scanning').hidden = false;
+  $('scanStep').textContent = 'Starting scan…';
+  $('scanBar').style.width = '10%';
+  $('scanPct').textContent = '';
+};
 
 // Add-ons (docs/addons.md). The app knows what's installed and what the marketplaces offer (addons.list); the helper
 // says how each loaded one is and what its card has (state.machine.addons). Everything from an add-on is shown as
@@ -1723,6 +2349,10 @@ function showMaker() {
   }
   for (const b of $('overlap').children) b.setAttribute('aria-pressed', Number(b.dataset.overlap) === (state.set.overlap ?? 4));
   $('twoPass').checked = !!state.set.twoPass;
+  $('duetLookup').checked = !!state.set.duetLookup;
+  $('normalize').checked = !!state.set.normalize;
+  $('normalizeTarget').value = String(state.set.normalizeTarget ?? -14);
+  $('normalizeTargetRow').hidden = !state.set.normalize;
   $('makerText').textContent = !m ? 'The helper is off.'
     : `This computer: ${m.gpu || 'graphics card unknown'}. A change applies from the next song.`;
 }
@@ -1738,6 +2368,11 @@ const REQUESTS = {
   ask: ['Ask me first', 'You accept or decline each song. New songs are only made after you accept.'],
   closed: ['Closed', 'No one new can join, and guests can’t add songs. You still can.'],
 };
+const REPEATS = {
+  allow: ['Allow', 'Songs already sung this session go straight into the queue.'],
+  ask: ['Ask me first', 'Repeats wait for your approval before joining the queue.'],
+  deny: ['Deny', 'Guests can’t add songs already sung this session.'],
+};
 
 function show() {
   showHostCards();
@@ -1749,7 +2384,9 @@ function show() {
   $('now').style.background = gel?.c ?? '';
   $('singer').textContent = cur?.singer ?? 'Nobody is singing';
   $('song').textContent = cur ? full(cur) : ready ? 'Ready to start' : queue.length ? 'The first song is still being made' : 'The queue is empty';
-  const failed = cur && p?.phase === 'error', onTv = set.out === 'tv';
+  $('nowVotes').hidden = !cur;
+  if (cur) $('nowVotes').replaceChildren(voteButtons(cur.song, full(cur)));
+  const failed = cur && p?.phase === 'error', onTv = tvOut();
   $('phase').textContent = !cur ? '' : failed ? p.error : !state.player ? (onTv ? (state.screens ? 'Waiting for a click on the TV' : 'Open a TV to hear the sound') : sound.phase === 'moved' ? 'The sound is playing in another admin window' : 'The sound is off. Click anywhere on this page')
     : rest ? (rest.left === null ? 'Up next. Start when they’re ready' : 'Up next')
     : { loading: 'Getting ready', playing: 'Playing', paused: 'Paused' }[p?.phase] ?? (playing ? 'Starting' : 'Ready to play');
@@ -1765,10 +2402,11 @@ function show() {
   $('upNext').textContent = ready ? `Next: ${ready.singer}, ${ready.title}` : 'Nobody is ready to sing next.';
   showTime();
   // Known once the song has loaded on the TV.
-  $('duet').hidden = !p?.duet;
-  $('solo').hidden = !!p?.duet;
-  $('bvoxBox').hidden = !p?.bvox;
-  $('songMix').hidden = !['playing', 'paused'].includes(p?.phase); // duet and bvox are known once it plays
+  const hasLead = !['cdg', 'video', 'yt-karaoke'].includes(cur?.tags?.kind);
+  $('duet').hidden = !hasLead || !p?.duet;
+  $('solo').hidden = !hasLead || !!p?.duet;
+  $('bvoxBox').hidden = !hasLead || !p?.bvox;
+  $('songMix').hidden = !hasLead || !['playing', 'paused'].includes(p?.phase); // duet and bvox are known once it plays
   if (cur) [gel.c, second(cur.colour)].forEach((c, n) => {
     $('duet').querySelectorAll('i')[n].style.setProperty('--c', c);
     $(`lead${n + 1}`).style.setProperty('--fill', c);
@@ -1791,6 +2429,7 @@ function show() {
   $('openTv').hidden = !!state.screens;
   $('castTv').hidden = inApp ? !window.opensing.chrome : !('PresentationRequest' in window); // the app casts through Chrome
   $('openChrome').hidden = !inApp || !window.opensing.chrome;
+  $('openGuest').hidden = !inApp;
   $('castTv').textContent = state.casts ? 'Stop casting' : 'Cast to a TV';
   voiceAdvice();
   $('castState').hidden = !state.casts;
@@ -1812,6 +2451,7 @@ function show() {
   $('liveKeyUp').onclick = () => cur && send({ type: 'setKey', qid: cur.qid, key: curKey + 0.5 });
   showMix();
   $('moreTime').hidden = state.rest?.left == null;
+  $('restart').hidden = !$('moreTime').hidden;
   const bg = state.player?.bgTrack;
   const bgOn = (!cur || !playing) && !!bg?.title;
   $('volBox').hidden = bgOn;
@@ -1820,6 +2460,15 @@ function show() {
   if (bgOn) $('upNext').textContent = `${$('upNext').textContent ? `${$('upNext').textContent} · ` : ''}Now Listening to: ${bg.title}${bg.artist ? ` by ${bg.artist}` : ''}`;
   for (const b of $('requests').children) b.setAttribute('aria-pressed', b.dataset.mode === set.requests);
   $('requestsText').textContent = REQUESTS[set.requests][1];
+  const repMode = set.repeats ?? 'allow';
+  for (const b of $('repeats').children) b.setAttribute('aria-pressed', b.dataset.mode === repMode);
+  $('repeatsText').textContent = REPEATS[repMode][1];
+  const lim = set.maxPerSinger ?? 0;
+  $('limitOut').textContent = lim ? String(lim) : 'No limit';
+  $('limitDown').disabled = lim <= 0;
+  $('limitUp').disabled = lim >= 20;
+  $('limitText').textContent = lim ? `Each singer can queue up to ${lim} song${lim === 1 ? '' : 's'} at once.` : 'Singers can queue as many songs as they like.';
+  $('sessionSummary').textContent = `Requests: ${REQUESTS[set.requests][0]} · Repeats: ${REPEATS[repMode][0]} · Limit: ${lim ? lim : 'No limit'}`;
   showMaker();
   showSettings();
 
@@ -1881,10 +2530,20 @@ $('gapUp').onclick = () => setGap(30);
     const now = performance.now();
     if (!force && now - lastSent < 120) return;
     lastSent = now;
-    send({ type: 'seek', pos: frac * dur });
+    send({ type: 'seek', take: state.take, pos: frac * dur });
   };
   $('bar').onpointerdown = (e) => {
     if (e.button !== 0 || !state?.player?.dur) return;
+    if (e.pointerType === 'touch') {
+      const rect = $('bar').getBoundingClientRect();
+      const dur = state.player.dur;
+      const cur = state.player.phase === 'playing' ? state.player.pos + (performance.now() - heard) / 1000 : state.player.pos;
+      const thumbX = rect.left + Math.max(0, Math.min(1, cur / dur)) * rect.width;
+      if (Math.abs(e.clientX - thumbX) > 32) return;
+      seeking = true;
+      $('bar').setPointerCapture(e.pointerId);
+      return;
+    }
     seeking = true;
     $('bar').setPointerCapture(e.pointerId);
     sendSeek(e.clientX, true);
@@ -1899,14 +2558,39 @@ $('gapUp').onclick = () => setGap(30);
     const step = { ArrowLeft: -5, ArrowRight: 5 }[e.key];
     if (!step || !state?.player?.dur || !['playing', 'paused'].includes(state.player?.phase)) return;
     e.preventDefault();
-    const curPos = state.player.phase === 'playing' ? state.player.pos + (performance.now() - arrived) / 1000 : state.player.pos;
-    send({ type: 'seek', pos: Math.max(0, Math.min(state.player.dur - 0.5, curPos + step)) });
+    const curPos = state.player.phase === 'playing' ? state.player.pos + (performance.now() - heard) / 1000 : state.player.pos;
+    send({ type: 'seek', take: state.take, pos: Math.max(0, Math.min(state.player.dur - 0.5, curPos + step)) });
   };
+}
+const lockOffThumb = (el, clientX) => {
+  if (!(el instanceof HTMLInputElement) || el.type !== 'range') return false;
+  const min = Number(el.min || 0), max = Number(el.max || 100), val = Number(el.value || 0);
+  const rect = el.getBoundingClientRect();
+  const thumbX = rect.left + ((val - min) / Math.max(1e-9, max - min)) * rect.width;
+  if (Math.abs(clientX - thumbX) > 24) {
+    el.dataset.lock = el.value;
+    return true;
+  }
+  delete el.dataset.lock;
+  return false;
+};
+document.addEventListener('touchstart', (e) => {
+  if (e.touches.length === 1) lockOffThumb(e.target, e.touches[0].clientX);
+}, { passive: true, capture: true });
+document.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch' && lockOffThumb(e.target, e.clientX)) e.preventDefault();
+}, true);
+for (const ev of ['touchend', 'touchcancel', 'pointerup', 'pointercancel']) {
+  document.addEventListener(ev, (e) => {
+    if (e.target instanceof HTMLInputElement && e.target.type === 'range') delete e.target.dataset.lock;
+  }, true);
 }
 for (const id of Object.keys(UNITS)) {
   $(id).oninput = () => {
+    const el = $(id);
+    if (el.dataset.lock !== undefined) { el.value = el.dataset.lock; return; }
     moved[id] = performance.now();
-    mixing[id] = +$(id).value;
+    mixing[id] = +el.value;
     showMix();
     mixTimer ??= setTimeout(() => {
       send({ type: 'set', ...mixing });
@@ -1924,21 +2608,64 @@ function receive(m) {
   }
   if (m.type === 'state') {
     moreGels(m.gels); // colours add-ons brought, so every row can show them
+    const prevVotes = JSON.stringify(state?.myVotes ?? {});
+    const prevFavs = JSON.stringify(state?.myFavs ?? []);
+    const prevSung = JSON.stringify(state?.sung ?? []);
     state = m;
     heard = performance.now();
-    if (state.set.out === 'tv') sound.stop();
+    if (tvOut()) sound.stop();
+    if (JSON.stringify(m.myVotes ?? {}) !== prevVotes || JSON.stringify(m.myFavs ?? []) !== prevFavs) clearVoteSigs();
     show();
+    if (JSON.stringify(m.myVotes ?? {}) !== prevVotes || JSON.stringify(m.myFavs ?? []) !== prevFavs || JSON.stringify(m.sung ?? []) !== prevSung) {
+      saved.setLists(withOld());
+      saved.show();
+      showHits();
+      if ($('find').open) showFiles();
+      if (adminBookOpen) showAdminBook();
+    }
     // Only when there's something to carry on: a first party has nothing to choose between.
     if (!sessionAsked) { sessionAsked = true; if (state.queue.length || state.current || state.singers.length || state.history.length || state.pending.length || state.wishes.length) openSession(true); }
   }
   else if (m.type === 'catalogue') loadSongs();
+  else if (m.type === 'voted') {
+    const s = saved.songs.find((x) => x.id === m.id);
+    if (s) { s.up = m.up; s.down = m.down; }
+    for (const list of [fileHits, bookData?.items]) {
+      const b = Array.isArray(list) ? list.find((x) => x.id === m.id) : null;
+      if (b) { b.up = m.up; b.down = m.down; }
+    }
+    clearVoteSigs(); saved.show(); showHits();
+    if ($('find').open) showFiles();
+    if (adminBookOpen) showAdminBook();
+    show();
+  }
   else if (m.type === 'extra') say(m.text); // an add-on's answer to a button the host pressed
   else if (m.type === 'added') {
-    say(`${m.title} is in the queue for ${m.name}.`);
+    say(m.swapped ? `Swapped to ${m.title} for ${m.name}.` : `${m.title} is in the queue for ${m.name}.`);
+  } else if (m.type === 'historyCleared') {
+    say('Cleared all singer history and PINs.');
   } else if (m.type === 'files') {
     fileQ = m.q;
     fileHits = m.items;
     if ($('find').open) showHits();
+  } else if (m.type === 'book') {
+    bookData = m;
+    if ($('find').open) showFiles();
+    if (adminBookOpen) showAdminBook();
+  } else if (m.type === 'scanProgress') {
+    $('scanning').hidden = false;
+    $('scanStep').textContent = m.step || 'Scanning…';
+    const pct = m.total > 0 ? Math.max(4, Math.min(100, Math.round((m.done / m.total) * 100))) : 35;
+    $('scanBar').style.width = `${pct}%`;
+    $('scanPct').textContent = m.total > 0 ? `${pct}%` : '';
+  } else if (m.type === 'rescanned') {
+    $('scanning').hidden = true;
+    $('folderRescan').disabled = !state.helper;
+    $('folderScanNote').textContent = m.text || '';
+    bookLoaded = false;
+    bookData = null;
+    if ($('find').open) $('q').value.trim().length >= 2 ? askFiles() : askBook();
+    else if (adminBookOpen) askBook();
   } else if (m.type === 'results') {
     if (!searching || $('q').value.trim() !== asked) return; // the search has changed since
     endSearch();
@@ -1967,6 +2694,9 @@ $('next').onclick = () => {
   show();
 };
 for (const id of ['auto', 'hold']) $(id).onchange = () => send({ type: 'set', [id]: $(id).checked });
+for (const id of ['historyOn', 'historyPin']) $(id).onchange = () => send({ type: 'set', [id]: $(id).checked });
+$('historyDays').onchange = () => send({ type: 'set', historyDays: Number($('historyDays').value) });
+$('clearHistory').onclick = () => send({ type: 'clearHistory' });
 $('maker').append(...Object.entries(MAKERS).map(([where, text]) => {
   const b = button(text, () => send({ type: 'set', maker: where }));
   b.dataset.where = where;
@@ -1977,6 +2707,13 @@ $('requests').append(...Object.entries(REQUESTS).map(([mode, [text]]) => {
   b.dataset.mode = mode;
   return b;
 }));
+$('repeats').append(...Object.entries(REPEATS).map(([mode, [text]]) => {
+  const b = button(text, () => send({ type: 'set', repeats: mode }));
+  b.dataset.mode = mode;
+  return b;
+}));
+$('limitDown').onclick = () => state && send({ type: 'set', maxPerSinger: Math.max(0, (state.set.maxPerSinger ?? 0) - 1) });
+$('limitUp').onclick = () => state && send({ type: 'set', maxPerSinger: Math.min(20, (state.set.maxPerSinger ?? 0) + 1) });
 // Casting shows a TV page on a Chromecast. Chrome draws the page out of sight on this computer and sends its picture
 // and sound, and keeps it going after the page that started it closes. The cast TV page tells the server, so every
 // admin shows Casting to a TV, and Stop casting asks that page to end itself.
@@ -1991,8 +2728,30 @@ $('controlsMenu').addEventListener('beforetoggle', (e) => {
   e.target.style.top = `${r.bottom + 10}px`;
   e.target.style.left = `${Math.max(8, Math.min(r.right, innerWidth - 8) - 250)}px`;
 });
-for (const id of ['castTv', 'openTv', 'openChrome']) $(id).addEventListener('click', () => $('controlsMenu').hidePopover());
+for (const id of ['castTv', 'openTv', 'openChrome', 'openGuest']) $(id).addEventListener('click', () => $('controlsMenu').hidePopover());
 $('openChrome').onclick = () => open(withKey('/admin'));
+function syncKjName() {
+  const kj = store.get('kjName') || '';
+  $('kjNameInput').value = kj;
+  $('kjNameReset').hidden = !kj;
+}
+syncKjName();
+$('kjNameForm').onsubmit = (e) => {
+  e.preventDefault();
+  store.set('kjName', $('kjNameInput').value.trim().slice(0, 21));
+  syncKjName();
+};
+$('kjNameReset').onclick = () => {
+  store.set('kjName', '');
+  syncKjName();
+};
+$('openGuest').onclick = () => {
+  const raw = (store.get('kjName') || $('kjNameInput').value.trim() || 'Host').slice(0, 21);
+  const kj = /^kj-/i.test(raw) ? raw : `KJ-${raw}`;
+  const code = state?.session?.code || '';
+  const hash = new URLSearchParams({ ...(code && { code }), name: kj }).toString();
+  open(`/#${hash}`);
+};
 $('remoteOn').onchange = () => { if (!send({ type: 'remote', on: $('remoteOn').checked })) $('remoteOn').checked = state.remote.on; };
 $('remoteForm').onsubmit = (e) => {
   e.preventDefault();
@@ -2082,7 +2841,8 @@ setInterval(showTime, 500);
 // Chrome only allows sound after a click or key press on the page, so the first one turns it on. show() also
 // tries, for when the click came before the server said the sound plays here.
 const sound = soundPlayer(key, () => state && show());
-const wake = () => { if (!remote && party && state?.set.out === 'computer' && sound.phase === 'off') sound.start(); };
+const tvOut = (s = state) => s?.set?.out === 'tv' && !!s?.casts;
+const wake = () => { if (!remote && party && state && !tvOut() && sound.phase === 'off') sound.start(); };
 addEventListener('pointerdown', wake);
 addEventListener('keydown', wake);
 /* ---- Sound: the microphones are played by the helper's voice program, on this computer only ---- */

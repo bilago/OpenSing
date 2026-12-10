@@ -15,7 +15,10 @@ class PitchShiftProcessor extends AudioWorkletProcessor {
     this.inCh = [];
     this.outCh = [];
     this.lastSemitones = 0;
-    this.bypassed = true;
+    this.ring = [];
+    this.ringHead = 0;
+    this.ringLen = 0;
+    this.ringCap = 16384;
     const wasmModule = options?.processorOptions?.wasmModule;
     if (wasmModule) {
       RubberBandInterface.initialize(wasmModule).then((rb) => {
@@ -35,10 +38,9 @@ class PitchShiftProcessor extends AudioWorkletProcessor {
     }
     const opts =
       RubberBandOption.RubberBandOptionProcessRealTime |
-      RubberBandOption.RubberBandOptionPitchHighConsistency |
-      RubberBandOption.RubberBandOptionChannelsTogether |
-      RubberBandOption.RubberBandOptionFormantPreserved |
-      RubberBandOption.RubberBandOptionTransientsCrisp;
+      RubberBandOption.RubberBandOptionEngineFiner |
+      RubberBandOption.RubberBandOptionPitchHighQuality |
+      RubberBandOption.RubberBandOptionChannelsTogether;
     const scale = 2 ** (semitones / 12);
     this.state = rb.rubberband_new(sampleRate, channels, opts, 1.0, scale);
     rb.rubberband_set_max_process_size(this.state, 128);
@@ -48,6 +50,11 @@ class PitchShiftProcessor extends AudioWorkletProcessor {
     this.outPtrs = rb.malloc(channels * 4);
     this.inCh = [];
     this.outCh = [];
+    this.ringCap = 16384;
+    this.ring = Array.from({ length: channels }, () => new Float32Array(this.ringCap));
+    this.ringHead = 0;
+    // Pre-buffer 4096 samples (~85 ms) so Rubber Band's STFT hop bursts never underrun the output.
+    this.ringLen = 4096;
     for (let c = 0; c < channels; c++) {
       const ip = rb.malloc(128 * 4);
       const op = rb.malloc(128 * 4);
@@ -56,6 +63,22 @@ class PitchShiftProcessor extends AudioWorkletProcessor {
       rb.memWritePtr(this.inPtrs + c * 4, ip);
       rb.memWritePtr(this.outPtrs + c * 4, op);
     }
+    this.port.postMessage({ type: 'latency', seconds: (4096 + rb.rubberband_get_start_delay(this.state)) / sampleRate });
+  }
+
+  pushRing(c, data, count) {
+    const buf = this.ring[c];
+    const start = (this.ringHead + this.ringLen) % this.ringCap;
+    const first = Math.min(count, this.ringCap - start);
+    buf.set(data.subarray(0, first), start);
+    if (count > first) buf.set(data.subarray(first, count), 0);
+  }
+
+  popRing(c, out, count) {
+    const buf = this.ring[c];
+    const first = Math.min(count, this.ringCap - this.ringHead);
+    out.set(buf.subarray(this.ringHead, this.ringHead + first), 0);
+    if (count > first) out.set(buf.subarray(0, count - first), first);
   }
 
   process(inputs, outputs, parameters) {
@@ -66,23 +89,17 @@ class PitchShiftProcessor extends AudioWorkletProcessor {
     const channels = Math.min(input.length, output.length);
     const len = output[0].length;
 
-    if (!this.rb || Math.abs(semitones) < 0.01) {
-      if (this.state && !this.bypassed) {
-        this.rb.rubberband_reset(this.state);
-        this.bypassed = true;
-      }
+    if (!this.rb) {
       for (let c = 0; c < channels; c++) {
         output[c].set(input[c]);
       }
       return true;
     }
 
+    // Keep Rubber Band active even at 0 semitones so key changes never reset/drop audio or shift latency.
     if (!this.state || this.channels !== channels) {
       this.setupState(channels, semitones);
-    } else if (this.bypassed) {
-      this.rb.rubberband_reset(this.state);
     }
-    this.bypassed = false;
 
     if (semitones !== this.lastSemitones) {
       this.rb.rubberband_set_pitch_scale(this.state, 2 ** (semitones / 12));
@@ -95,11 +112,24 @@ class PitchShiftProcessor extends AudioWorkletProcessor {
     }
     rb.rubberband_process(this.state, this.inPtrs, len, 0);
 
-    if (rb.rubberband_available(this.state) >= len) {
-      rb.rubberband_retrieve(this.state, this.outPtrs, len);
+    let avail = rb.rubberband_available(this.state);
+    while (avail > 0) {
+      const chunk = Math.min(128, avail, this.ringCap - this.ringLen);
+      if (chunk <= 0) break;
+      rb.rubberband_retrieve(this.state, this.outPtrs, chunk);
       for (let c = 0; c < channels; c++) {
-        output[c].set(rb.memReadF32(this.outCh[c], len));
+        this.pushRing(c, rb.memReadF32(this.outCh[c], chunk), chunk);
       }
+      this.ringLen += chunk;
+      avail -= chunk;
+    }
+
+    if (this.ringLen >= len) {
+      for (let c = 0; c < channels; c++) {
+        this.popRing(c, output[c], len);
+      }
+      this.ringHead = (this.ringHead + len) % this.ringCap;
+      this.ringLen -= len;
     } else {
       for (let c = 0; c < channels; c++) {
         output[c].fill(0);

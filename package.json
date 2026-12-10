@@ -12,6 +12,8 @@
     "app": "electron .",
     "shortcut": "electron . --make-shortcut",
     "dist": "node installer/runtime.mjs && electron-builder --win nsis",
+    "dist:dir": "node installer/runtime.mjs && electron-builder --win dir",
+    "dist:portable": "node installer/runtime.mjs && electron-builder --win portable",
     "dist:signed": "node installer/runtime.mjs && electron-builder --win nsis --publish never --config installer/signed.config.cjs",
     "dist:mac": "node installer/runtime.mjs && electron-builder --mac dmg --arm64 --publish never"
   },
@@ -62,6 +64,9 @@
       "perMachine": false,
       "shortcutName": "OpenSing",
       "artifactName": "OpenSing-Setup-${version}.exe"
+    },
+    "portable": {
+      "artifactName": "OpenSing-${version}-portable.exe"
     },
     "mac": {
       "target": "dmg",

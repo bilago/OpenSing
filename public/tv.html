@@ -12,7 +12,7 @@
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
   html, body { height: 100%; margin: 0; }
-  body { background: var(--deep); color: var(--pale); font: 18px/1.4 "Instrument Sans", "Segoe UI", sans-serif; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto auto; grid-template-columns: minmax(0, 1fr); overflow: hidden; transition: background-color .5s; }
+  body { background: var(--deep); color: var(--pale); font: 18px/1.4 "Instrument Sans", "Segoe UI", sans-serif; display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto auto auto; grid-template-columns: minmax(0, 1fr); overflow: hidden; transition: background-color .5s; }
   body.idle { cursor: none; }
   h1, h2, p, ul { margin: 0; }
   button, input { font: inherit; color: inherit; }
@@ -64,12 +64,18 @@
   .w .lit { position: absolute; inset: 0; padding: inherit; color: #140d09; clip-path: inset(0 100% 0 0); }
 
   footer { display: grid; grid-template-columns: auto minmax(0, 1fr); justify-items: end; column-gap: 3vw; row-gap: 1.1vw; padding: 0 3vw 1vw; font-size: max(16px, 1.5vw); }
+  body:not(:has(.singing)) footer { justify-items: start; padding-right: 40vw; }
+  body:not(:has(.singing)) #song { grid-column: 1 / -1; }
   #singer, #song { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .box { display: inline-block; margin-right: .5vw; padding: .1em .45em; background: var(--gel); color: #000; border: max(3px, .3vw) solid #000; box-shadow: .5vw .5vw 0 var(--pale); font: 850 max(24px, 2.6vw)/1.2 "Anybody", "Arial Narrow", sans-serif; }
   .box:empty { display: none; }
   #logo { position: absolute; top: 2.2vw; left: 3vw; }
   body:has(.singing) #logo { position: static; grid-row: 1 / span 2; align-self: end; border-width: max(2px, .2vw); box-shadow: .3vw .3vw 0 var(--pale); font-size: max(14px, 1.3vw); }
   #singer, #song { grid-column: 2; }
+  #song.bg-playing { display: inline-flex; align-items: center; gap: .6em; padding: .28em .75em .28em .45em; border: max(2px, .2vw) solid #000; background: rgb(0 0 0 / .28); box-shadow: .3vw .3vw 0 var(--gel); font-weight: 600; }
+  #song.bg-playing .bg-tag { display: inline-flex; align-items: center; gap: .3em; padding: .1em .45em; background: var(--gel); color: #000; border: max(2px, .15vw) solid #000; font: 850 .8em/1.15 "Anybody", "Arial Narrow", sans-serif; text-transform: uppercase; letter-spacing: .04em; flex: none; }
+  #song.bg-playing .bg-title { color: var(--pale); overflow: hidden; text-overflow: ellipsis; }
+  #song.bg-playing .bg-artist { color: var(--gel); font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
   /* The countdown and Paused: one box, which empties until the next line. */
   #count { position: absolute; top: 2.2vw; left: 50%; translate: -50% 0; box-sizing: border-box; width: 22vw; overflow: hidden; text-align: center; white-space: nowrap; font-variant-numeric: tabular-nums; }
   #count i { position: absolute; inset: 0; background: var(--c); transform-origin: left; }
@@ -94,7 +100,7 @@
   body:has(:is(#disc, #film):not([hidden])) header { height: 0; }
   body:has(:is(#disc, #film):not([hidden])) #stage { padding: 1vh 1vw; }
   #stage:has(#film:not([hidden])) { padding-right: 14vw; } /* a wide picture leaves the corner to the QR code */
-  #extra { position: absolute; left: 3vw; bottom: 8vw; max-width: 34vw; padding: .5em .8em; background: var(--pale); color: #000; border: max(3px, .3vw) solid #000; box-shadow: .5vw .5vw 0 var(--gel); font: 750 max(16px, 1.7vw)/1.3 "Anybody", "Arial Narrow", sans-serif; white-space: pre-line; overflow-wrap: anywhere;
+  #extra { position: static; justify-self: start; margin: 0 3vw 1.2vw; max-width: 54vw; padding: .5em .8em; background: var(--pale); color: #000; border: max(3px, .3vw) solid #000; box-shadow: .5vw .5vw 0 var(--gel); font: 750 max(16px, 1.7vw)/1.3 "Anybody", "Arial Narrow", sans-serif; white-space: pre-line; overflow-wrap: anywhere;
     display: grid; gap: .5em; overflow: hidden; } /* each add-on's words in a part of their own; what doesn't fit is cut, never spilled */
   #extra[hidden] { display: none; }
   #extra div + div { padding-top: .5em; border-top: max(2px, .2vw) solid #000; }
@@ -102,7 +108,7 @@
   #extra div { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
   #extra:has(div + div) div { -webkit-line-clamp: 3; }
   /* While a song plays the words fill the left, so the box moves to the right, under the join code's corner. */
-  body:has(.singing) #extra { left: auto; right: 3vw; bottom: auto; top: 34vh; max-width: 24vw; }
+  body:has(.singing) #extra { position: absolute; left: auto; right: 3vw; bottom: auto; top: 34vh; margin: 0; max-width: 24vw; }
   /* What add-ons float up the screen (opensing.burst): each rises from the bottom and fades, in a strip on the right
      that is clear of the lyrics, under the join code's corner. A look can restyle them as .burst. */
   .burst { position: absolute; bottom: 12vh; z-index: 6; display: grid; justify-items: center; font-size: max(34px, 4.2vw); line-height: 1; pointer-events: none; animation: burst-rise 3.2s ease-out forwards; }
@@ -169,7 +175,8 @@ const preview = new URLSearchParams(location.search).has('preview');
 document.documentElement.classList.toggle('preview', preview);
 let party, refused, state = { queue: [], current: null, helper: false, playing: false, take: 0, rest: null, set: { sync: 0, screenDelay: 0 } };
 let length = 0, lines = [], shown = -2, loading = 0;
-let disc = null; // a karaoke disc's lyric pictures, for a song that has them and not our words
+let disc = null, discBg = ''; // a karaoke disc's lyric pictures, for a song that has them and not our words
+const discCtx = $('disc').getContext('2d'), discImg = discCtx.createImageData(300, 216);
 let film = false; // or a karaoke video, shown in time with the sound
 let phase = 'idle'; // idle, loading, playing, paused or error: what the player in admin is doing
 let myTake = null; // the take whose words this page has loaded
@@ -178,7 +185,8 @@ const on = () => phase === 'playing' || phase === 'paused';
 const say = () => { $('status').textContent = link; };
 // A TV that shows the picture late, like a Chromecast, shows the words that much earlier. The preview is never late.
 // When this TV plays the sound too, picture and sound are late together.
-const position = () => (on() ? playerTime() + (preview || state.set.out === 'tv' ? 0 : state.set.screenDelay / 1000) : 0);
+const isCast = !!navigator.presentation?.receiver;
+const position = () => (on() ? playerTime() + (preview || (state.set.out === 'tv' && isCast) ? 0 : state.set.screenDelay / 1000) : 0);
 
 async function getFile(song, name) {
   const r = await fetch(`/api/files/${song}/${name}`, { headers: { Authorization: `Bearer ${key}` } });
@@ -191,6 +199,7 @@ let heard = null; // { pos, at, running }: where the player's song was, and when
 const playerTime = () => (heard ? heard.pos + (heard.running ? (performance.now() - heard.at) / 1000 : 0) : 0);
 function stopMedia() {
   disc = null;
+  discBg = '';
   film = false;
   document.body.style.backgroundColor = '';
   $('disc').hidden = $('film').hidden = true;
@@ -211,7 +220,10 @@ function follow() {
     stopMedia();
     return;
   }
-  heard = { pos: p.pos, at: performance.now(), running: p.phase === 'playing' };
+  const sameTake = myTake === state.take;
+  if (!sameTake || !heard || heard.running !== (p.phase === 'playing') || Math.abs(p.pos - playerTime()) >= 0.8) {
+    heard = { pos: p.pos, at: performance.now(), running: p.phase === 'playing' };
+  }
   length = p.dur;
   if (myTake !== state.take) {
     myTake = state.take;
@@ -343,12 +355,16 @@ function draw() {
   }
   if (disc) {
     const picture = disc.at(at + state.set.sync / 1000);
-    $('disc').hidden = false;
-    $('stage').classList.add('singing');
+    if ($('disc').hidden) {
+      $('disc').hidden = false;
+      $('stage').classList.add('singing');
+    }
     if (picture) {
       // Without the disc's empty border, which only makes the words smaller.
-      $('disc').getContext('2d').putImageData(new ImageData(picture, 300, 216), -6, -12);
-      document.body.style.backgroundColor = `rgb(${picture[0]}, ${picture[1]}, ${picture[2]})`;
+      discImg.data.set(picture);
+      discCtx.putImageData(discImg, -6, -12);
+      const bg = `rgb(${picture[0]}, ${picture[1]}, ${picture[2]})`;
+      if (bg !== discBg) { discBg = bg; document.body.style.backgroundColor = bg; }
     }
   }
   if (film) {
@@ -406,11 +422,21 @@ function show() {
   const next = cur ? null : queue.find((q) => !q.job);
   $('singer').textContent = quiet ? '' : cur.singer;
   const bg = state.player?.bgTrack;
-  $('song').textContent = quiet ? (bg?.title ? `Now Listening to: ${bg.title}${bg.artist ? ` by ${bg.artist}` : ''}` : '') : full(cur);
+  if (quiet && bg?.title) {
+    $('song').className = 'bg-playing';
+    $('song').replaceChildren(
+      el('span', '♪ Listening', 'bg-tag'),
+      el('span', bg.title, 'bg-title'),
+      ...(bg.artist ? [el('span', `· ${bg.artist}`, 'bg-artist')] : []),
+    );
+  } else {
+    $('song').className = '';
+    $('song').textContent = quiet ? '' : full(cur);
+  }
   if (!cur) {
     if (next) message(next.singer, full(next), 'Up next');
     else if (queue.length) message(queue[0].singer ? `Making ${queue[0].singer}’s song` : 'Making the next song', status(queue[0]));
-    else message('Who’s singing first?', state.requests === 'closed' ? 'Requests open soon' : 'Scan the code to add a song');
+    else message(state.hadSong ? 'Who’s singing next?' : 'Who’s singing first?', state.requests === 'closed' ? 'Requests open soon' : 'Scan the code to add a song');
   } else if (!on() && phase !== 'loading') {
     message(cur.singer, full(cur), state.rest ? 'Up next' : '');
   }
@@ -462,7 +488,7 @@ function receive(m) {
   restEnd = m.rest?.left == null ? null : performance.now() + m.rest.left * 1000;
   // The host may choose to play the sound on the TV. Every TV page offers; the newest one plays it.
   if (!preview) {
-    if (m.set.out !== 'tv') sound.stop();
+    if (m.set.out !== 'tv' || !isCast) sound.stop();
     else if (sound.phase === 'off') sound.start();
   }
   follow();

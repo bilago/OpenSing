@@ -57,7 +57,8 @@ for (const part of PARTS) {
   rmSync(tmp, { recursive: true, force: true });
   mkdirSync(tmp);
   // Windows 10 and later have tar, and it reads zip files too. Not Git's tar, which can't read drive letters.
-  execFileSync(process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32/tar.exe') : 'tar', ['-xf', file, '-C', tmp]);
+  // Pass -m on Windows so bsdtar does not fail restoring out-of-range/unsupported file timestamps.
+  execFileSync(process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32/tar.exe') : 'tar', process.platform === 'win32' ? ['-m', '-xf', file, '-C', tmp] : ['-xf', file, '-C', tmp]);
   const from = path.join(tmp, part.inside), to = path.join(out, part.into ?? part.name);
   if (part.keep) {
     mkdirSync(to, { recursive: true });
