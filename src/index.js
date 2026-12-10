@@ -161,7 +161,8 @@ export default {
         try { stats = JSON.parse(text); } catch { /* none */ }
         const tags = songTags({ lyrics: r.lyrics, stats }, r.id);
         const old = !!now && !['cdg', 'video'].includes(r.lyrics) && !(stats.maker >= now) && !(stats.maker === undefined && stats.models);
-        return full ? { ...r, made_at, stats, old, tags } : { ...r, tags, ...(old && { old }) };
+        const duet = stats.duet === true; // make.py's checks: the singers were told apart
+        return full ? { ...r, made_at, stats, old, tags, ...(duet && { duet }) } : { ...r, tags, ...(old && { old }), ...(duet && { duet }) };
       }));
     }
 
@@ -384,6 +385,7 @@ export class Party extends DurableObject {
         msg.brand = set.brand || '';
         msg.pending = pending.filter((q) => belongs(q, gid)).map((q) => this.view(q, gid));
         msg.colour = singers[gid].colour;
+        msg.sessionStarted = this.s.session.started; // a phone that missed the new session (offline) can tell its old request apart
         msg.extras = ((helper && this.who(this.helper()).machine?.guest) || []).map((c) => ({ ...c, shown: this.s.shown?.more?.[c.id] ?? '' })); // more to do, from the helper's add-ons, with the words each is showing
         msg.nowButtons = ((helper && this.who(this.helper()).machine?.now) || []).filter((b) => !this.s.nowOff?.[b.id]);
         msg.queueButtons = (helper && this.who(this.helper()).machine?.queue) || []; // a button on each song in the queue
@@ -431,10 +433,13 @@ export class Party extends DurableObject {
       this.s.started = this.s.current.qid;
       this.tell('song_started', this.entry(this.s.current));
     }
+    // Every change to the queue comes through here (added, removed, moved, started), so add-ons hear of it from one
+    // place: the songs waiting, in order, as the guests see them, without anyone's id. Labels and making progress are
+    // left out, so an add-on that labels songs when the queue changes doesn't hear its own labels as a change.
     const waiting = ordered(queue).map((q) => { const { qid, song, title, artist, singer } = this.view(q); return { qid, song, title, artist, singer }; });
     const told = JSON.stringify(waiting);
     if (told !== this.toldQueue) {
-      this.toldQueue = told;
+      this.toldQueue = told; // kept in memory only: after the party wakes from sleep add-ons may hear the same queue again
       this.tell('queue_changed', waiting);
     }
     const wanted = new Set([...queue, ...wishes].map((q) => q.song));
@@ -470,6 +475,7 @@ export class Party extends DurableObject {
         upload: !!jobs[next.song].upload,
         remake: !!jobs[next.song].remake,
         ...(jobs[next.song].video && { video: true }),
+        ...(typeof jobs[next.song].duet === 'boolean' && { duet: jobs[next.song].duet }),
         folder: set.folder, // a song from the music folder is made from its file there
         where,
       });
@@ -965,7 +971,6 @@ export class Party extends DurableObject {
     return { qid: q.qid, song: q.song, title: q.title, artist: q.artist, singer: this.s.singers[q.gid]?.name ?? '', singer_id: guestId(q.gid) };
   }
 
-  // Tells the helper's add-ons that something happened at the party (helper/addons.py: opensing.on).
   // Takes a saved song out of the library for good: its row and its files. Not while it is in the queue or playing.
   // told: the host did it, so add-ons hear of it (a store passes it on); a store doing it itself is not told back.
   async forget(id, told) {
@@ -988,6 +993,7 @@ export class Party extends DurableObject {
     return this.s.lists.filter((l) => !l.id.startsWith('chart')).map((l) => ({ name: l.name, songs: l.songs, hidden: l.hidden }));
   }
 
+  // Tells the helper's add-ons that something happened at the party (helper/addons.py: opensing.on).
   tell(name, data) {
     const helper = this.helper();
     if (helper) this.send(helper, { type: 'event', name, data });
@@ -1174,11 +1180,9 @@ export class Party extends DurableObject {
       for (const [k, allowed] of Object.entries(CHOICES)) if (allowed.includes(m[k])) s.set[k] = m[k];
       // Songs can also be made wherever an add-on of the helper's makes them.
       if (this.helper() && this.who(this.helper()).machine?.makers?.some((x) => x.id === m.maker && x.ready)) s.set.maker = m.maker;
-      // The music folder(s) on the helper's computer, newline-separated. Only the helper reads them.
-      if (typeof m.folder === 'string') {
-        const cleanFolders = [...new Set(m.folder.split(/\r?\n/).map((f) => f.trim()).filter(Boolean))];
-        s.set.folder = cleanFolders.join('\n').slice(0, 4000);
-      }
+      // The music folders on the helper's computer, one per line, chosen in the app. Only the helper reads them.
+      // A path too long to be one is left out whole, never cut short, and so is any folder past the 20th.
+      if (typeof m.folder === 'string') s.set.folder = [...new Set(m.folder.split(/\r?\n/).map((f) => f.trim()).filter((f) => f && f.length <= 400))].slice(0, 20).join('\n');
       if (typeof m.bgPlaylist === 'string') s.set.bgPlaylist = m.bgPlaylist.trim().slice(0, 400);
       if (typeof m.brand === 'string') s.set.brand = clean(m.brand, 30);
       if (s.rest && (s.set.auto !== auto || s.set.gap !== gap)) this.rest(); // starts, stops or restarts the countdown
@@ -1427,7 +1431,9 @@ export class Party extends DurableObject {
       const ws = [...this.byRole('guest'), ...this.byRole('admin')].find((w) => this.who(w).fid === m.rid);
       if (!ws) return; // they have typed again since, or gone
       const items = Array.isArray(m.items) ? await withLibraryTitles(m.items.filter((i) => ID.test(i?.id)).slice(0, 20).map(mapItem)) : null;
-      return this.send(ws, { type: 'files', q: clean(m.q, 120), items });
+      // Admin is told which music folders can't be found. Guests never see the host's paths.
+      const missing = this.who(ws)?.role === 'admin' && Array.isArray(m.missing) ? m.missing.slice(0, 20).map((f) => clean(f, 400)) : undefined;
+      return this.send(ws, { type: 'files', q: clean(m.q, 120), items, missing });
     }
     if (m.type === 'book') {
       const ws = [...this.byRole('guest'), ...this.byRole('admin')].find((w) => this.who(w).bid === m.rid);
@@ -1551,6 +1557,10 @@ export class Party extends DurableObject {
       )
         .bind(...[m.id, title, artist, Number(m.duration) || 0, clean(m.lyrics, 20) || 'none', JSON.stringify(m.stats ?? {})], ...(made ? [made] : []))
         .run();
+      // The host asked for a duet, this computer tried (credited_duet), but couldn't tell the singers apart.
+      if (job?.duet === true && m.stats?.credited_duet && m.stats.duet !== true) {
+        for (const w of this.byRole('admin')) this.send(w, { type: 'note', text: `${title}: couldn't tell the two singers apart, so it stays a single-singer song.` });
+      }
       delete this.s.jobs[m.id];
       this.s.wishes = this.s.wishes.filter((w) => w.song !== m.id);
       const tags = songTags({ lyrics: clean(m.lyrics, 20) || 'none', stats: m.stats ?? {} }, m.id);

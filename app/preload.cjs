@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld('opensing', {
   // A question from the app, shown in admin's style; ask answers true for yes.
   onConfirm: (ask) => ipcRenderer.on('confirm', async (e, q) => ipcRenderer.send('confirm-answer', q.id, !!(await ask(q)))),
   chooseFolder: () => ipcRenderer.invoke('choose-folder'),
+  // After an update: { version, notes: [{ version, lines }] } for what's new since the last Got it, or null.
+  whatsNew: () => ipcRenderer.invoke('whats-new'),
+  dismissWhatsNew: () => ipcRenderer.invoke('whats-new-dismiss'),
   // Add-ons (docs/addons.md): what's installed and what the host's marketplaces offer, and changing that. run is a
   // button on an add-on's card.
   addons: {

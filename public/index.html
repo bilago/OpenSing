@@ -306,14 +306,16 @@ let colour = /^[0-5]$/.test(store.get('colour')) ? Number(store.get('colour')) :
 // Messages go inside the window when it's open, because it covers the page.
 const place = () => ($('ask').open ? $('ask') : document.body).append($('status'));
 const askLabel = () => { $('askGo').textContent = state.requests === 'ask' ? 'Ask the host' : 'Add song'; };
+// Closing the window drops a song still waiting to be resent. Cancel does it at once, as a state could arrive
+// before the close event and send it.
 const waiting = 'Reconnecting… your song will be added automatically.';
 const dropAdd = () => {
   pendingAdd = null;
   $('askGo').disabled = false;
   askLabel();
-  if ($('status').textContent === waiting) say(letIn ? '' : 'Reconnecting…', true);
+  if ($('status').textContent === waiting) say(letIn ? '' : 'Reconnecting…', true); // no song is coming any more
 };
-$('ask').oncancel = dropAdd;
+$('ask').oncancel = dropAdd; // Escape
 $('ask').onclose = () => {
   dropAdd();
   place();
@@ -376,6 +378,9 @@ function enter() {
     if (closed === 4002 || closed === 4003) {
       party = null;
       endSearch();
+      // A song waiting to be resent belongs to the old session: drop it with its window.
+      pendingAdd = null;
+      if ($('ask').open) $('ask').close();
       if (closed === 4003) { store.set('code', ''); say('The host has started a new session. Enter its code from the TV.', true); }
       return profile();
     }
@@ -430,12 +435,13 @@ function ask(song, initialKey = null) {
     const { who, colour, key } = $('askForm').elements;
     const notes = Object.fromEntries([...$('askMore').querySelectorAll('[data-note]')].map((b) => [b.dataset.note, b.value]));
     const payload = { type: 'add', id: song.id, title: song.title, artist: song.artist, duration: song.duration, ext: song.ext, brand: song.brand, name: who.value.trim(), colour: Number(colour.value), key: Number(key.value), duet: $('askDuet').checked, partner: $('askPartner').value.trim(), notes };
+    // Only once this connection's first state has come: it says whether the host started a new session meanwhile.
     if (letIn && party?.send(payload)) {
       pendingAdd = null;
       $('ask').close();
       return;
     }
-    pendingAdd = payload;
+    pendingAdd = { payload, session: state.sessionStarted }; // only for the session it was asked in
     $('askGo').disabled = true;
     $('askGo').textContent = 'Reconnecting…';
     say(waiting, true);
@@ -608,10 +614,12 @@ function receive(m) {
       showHistory();
       refreshBookRows();
     }
-    if (pendingAdd && party?.send(pendingAdd)) {
-      pendingAdd = null;
-      $('askGo').disabled = false;
-      $('ask').close();
+    // A song asked for while offline goes now, unless the host started a new session meanwhile (even with the same
+    // code): then it belongs to the last party, and the window closes without it.
+    if (pendingAdd) {
+      const stale = pendingAdd.session !== m.sessionStarted;
+      if (stale || party?.send(pendingAdd.payload)) { dropAdd(); $('ask').close(); }
+      if (stale) say('The host has started a new session. Ask for your song again.');
     }
     const brand = m.brand || 'OpenSing';
     document.querySelector('header h1').textContent = brand;
@@ -697,7 +705,7 @@ function show() {
   const lim = state.maxPerSinger ?? 0, mineCount = state.myQueued ?? 0;
   $('limitNote').hidden = !(lim > 0 && mineCount >= lim);
   if (!$('limitNote').hidden) $('limitNote').textContent = `Queue limit reached (${mineCount} of ${lim} song${lim === 1 ? '' : 's'} queued). Wait for a song to finish or remove one to add more.`;
-  $('askGo').textContent = state.requests === 'ask' ? 'Ask the host' : 'Add song'; // follows the host while the sheet is open
+  askLabel(); // follows the host while the sheet is open
   const myQueueIds = queue.filter((q) => q.mine).map((q) => q.qid);
   const entry = (q, detail) => {
     const li = el('li', null, `${q.mine ? 'mine' : ''} ${q === current ? 'now' : ''}`), text = el('div');

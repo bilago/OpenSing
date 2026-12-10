@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- What the signed Mac app, and the programs it carries (Python, Node, ffmpeg), may do under Apple's hardened runtime. -->
+<plist version="1.0">
+<dict>
+  <!-- Electron, Node and the party's Worker run JavaScript, which is compiled as it runs. -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <!-- Python calls into the models' libraries in a way that needs this. -->
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <!-- The first start installs PyTorch and other packages, which are not signed by us, and Python must load them. -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <!-- The microphones, for Voice mix. -->
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+</dict>
+</plist>

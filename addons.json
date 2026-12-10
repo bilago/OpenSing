@@ -14,6 +14,17 @@
       }
     },
     {
+      "name": "banana-welcome",
+      "title": "Banana welcome",
+      "description": "A banana on the TV for every new singer, and a count of the songs waiting in the bunch.",
+      "version": "1.0.0",
+      "path": "addons/banana-welcome",
+      "files": {
+        "addon.json": "261cc0ec3659f82092cbb1fdea29d10f89b00ff887acab08ee306a904ffc9549",
+        "addon.py": "5b6a39a438003090d9b1c8e2fa36f6e84dc8f2978230ac4fa69fe5f8446d4b25"
+      }
+    },
+    {
       "name": "fireworks",
       "title": "Fireworks",
       "description": "Applause on the TV when a song starts, and fireworks when it has been sung.",

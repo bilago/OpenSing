@@ -1,0 +1,91 @@
+# Builds the Mac app (Apple silicon), signs it with the organisation's Developer ID and has Apple notarize it, so it
+# opens without the "Open Anyway" step. It is started by hand, from main only, and it does not publish: the dmg is
+# left on the run's page to download, test and upload to a release.
+#
+# The certificate and the notary key are the organisation's secrets (APPLE_...). They are only named here.
+name: Mac app (signed and notarized)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-latest # Apple silicon
+    environment: release
+    steps:
+      # Each action is pinned to a commit, since this run can sign software.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Python, Node and ffmpeg for the app
+        run: node installer/runtime.mjs
+
+      - name: The Apple secrets must be there
+        env:
+          CSC_LINK: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_API_KEY: ${{ secrets.APPLE_NOTARY_API_KEY }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$CSC_LINK" || -z "$CSC_KEY_PASSWORD" || -z "$APPLE_NOTARY_API_KEY" || -z "$APPLE_API_KEY_ID" || -z "$APPLE_API_ISSUER" ]]; then
+            echo "The organisation's Apple secrets did not reach this repo. In the organisation's settings, each APPLE_ secret must allow this repository." >&2
+            exit 1
+          fi
+          KEY="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
+          echo "$APPLE_NOTARY_API_KEY" | base64 -d > "$KEY"
+          chmod 600 "$KEY"
+          echo "APPLE_API_KEY=$KEY" >> "$GITHUB_ENV"
+
+      - name: Build, sign and notarize the app
+        env:
+          CSC_LINK: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: npx electron-builder --mac dmg --arm64 --publish never --config installer/signed-mac.config.cjs
+
+      - name: Notarize the dmg too, and attach Apple's ticket to it
+        env:
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          DMG="$(find dist -maxdepth 1 -name 'OpenSing-*-mac.dmg' -print -quit)"
+          test -n "$DMG"
+          xcrun notarytool submit "$DMG" --key "$APPLE_API_KEY" --key-id "$APPLE_API_KEY_ID" --issuer "$APPLE_API_ISSUER" --wait
+          xcrun stapler staple "$DMG"
+          echo "DMG=$DMG" >> "$GITHUB_ENV"
+
+      - name: The app must be signed, and a Mac must accept it
+        run: |
+          set -euo pipefail
+          APP="dist/mac-arm64/OpenSing.app"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv "$APP" 2>&1 | grep -E "Authority|TeamIdentifier|flags" || true
+          spctl --assess --type execute --verbose=4 "$APP"
+          xcrun stapler validate "$DMG"
+
+      - name: Remove the notary key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OpenSing-Mac-signed
+          path: dist/OpenSing-*-mac.dmg
+          if-no-files-found: error
+          retention-days: 14

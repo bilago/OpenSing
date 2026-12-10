@@ -1,0 +1,73 @@
+# Builds the Windows installer and signs it as STREETCODING LTD (Azure Artifact Signing), the same as
+# `npm run dist:signed` on the owner's computer. It is started by hand, from main only, and it does not publish:
+# the signed installer is left on the run's page to download, test and upload to a release.
+#
+# No key or password is kept on GitHub. GitHub proves to Azure which repo and environment the run is (OpenID Connect),
+# and Azure lets only this repo's `release` environment sign. The environment holds two identifiers, not secrets:
+#   AZURE_TENANT_ID   the Azure tenant
+#   AZURE_CLIENT_ID   the app registration whose federated credential names repo:a-streetcoder/OpenSing:environment:release
+name: Windows installer (signed)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write # lets the run ask GitHub for the proof it shows Azure
+    steps:
+      # Each action is pinned to a commit, since this run can sign software.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Python, Node and ffmpeg for the installer
+        run: node installer/runtime.mjs
+
+      # Signing in comes last before the build: GitHub's proof is only good for a few minutes.
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: A pass for signing, fetched now so it is still good when the build reaches that step
+        run: az account get-access-token --scope https://codesigning.azure.net/.default --output none
+
+      - name: Build and sign
+        run: npx electron-builder --win nsis --publish never --config installer/signed.config.cjs
+
+      - name: The installer must be signed by STREETCODING LTD
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem dist -Filter 'OpenSing-Setup-*.exe'
+          if (-not $exe) { throw 'No installer was built.' }
+          foreach ($f in $exe) {
+            $s = Get-AuthenticodeSignature $f.FullName
+            "$($f.Name): $($s.Status), $($s.SignerCertificate.Subject)"
+            if ($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch 'CN=STREETCODING LTD') { throw "$($f.Name) is not signed as STREETCODING LTD." }
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: OpenSing-Windows-signed
+          path: |
+            dist/OpenSing-Setup-*.exe
+            dist/OpenSing-Setup-*.exe.blockmap
+            dist/latest.yml
+          if-no-files-found: error
+          retention-days: 14

@@ -164,12 +164,11 @@ export function status(q) {
 
 // Stays connected, and says hello again after every reconnect.
 export function connect(hello, onMessage, onLink) {
-  let ws, closed = false, timer = null, openedAt = 0;
+  let ws, closed = false, timer = null;
   let wait = 500;
   const open = () => {
     clearTimeout(timer);
     timer = null;
-    openedAt = Date.now();
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/party`);
     ws.onopen = () => {
       wait = 500;
@@ -178,22 +177,31 @@ export function connect(hello, onMessage, onLink) {
     };
     ws.onmessage = (e) => onMessage(JSON.parse(e.data));
     ws.onclose = (e) => {
+      // Wrong host key, another page took over, a guest not let in, or a new session started: this connection is
+      // finished, so waking the phone or getting back online mustn't open it again either.
+      if ([4000, 4001, 4002, 4003].includes(e.code)) end();
       onLink(false, e.code);
-      // Closed here, wrong host key, another page took over, a guest not let in, or a new session started.
-      if (closed || [4000, 4001, 4002, 4003].includes(e.code)) return;
+      if (closed) return;
       clearTimeout(timer);
       timer = setTimeout(open, wait);
       wait = Math.min(wait * 2, 8000);
     };
   };
+  // A phone that slept or lost its signal may be waiting seconds for the next try: try again now.
+  // Only once the old socket has closed: one that is open or still connecting (a slow phone) is left alone, and so is
+  // one that is closing, because its close may be "another page took over", which ends this connection for good.
   const reconnect = () => {
-    if (closed || ws?.readyState === WebSocket.OPEN) return;
-    if (ws?.readyState === WebSocket.CONNECTING && Date.now() - openedAt < 2000) return;
+    if (closed || ws.readyState !== WebSocket.CLOSED) return;
     wait = 500;
-    try { ws?.close(); } catch { /* ignore */ }
     open();
   };
   const onWake = () => { if (document.visibilityState === 'visible') reconnect(); };
+  const end = () => {
+    closed = true;
+    clearTimeout(timer);
+    document.removeEventListener('visibilitychange', onWake);
+    removeEventListener('online', reconnect);
+  };
   document.addEventListener('visibilitychange', onWake);
   addEventListener('online', reconnect);
   open();
@@ -205,10 +213,7 @@ export function connect(hello, onMessage, onLink) {
     },
     reconnect,
     close() {
-      closed = true;
-      clearTimeout(timer);
-      document.removeEventListener('visibilitychange', onWake);
-      removeEventListener('online', reconnect);
+      end();
       ws.close();
     },
   };

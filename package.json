@@ -1,11 +1,11 @@
 {
   "name": "opensing",
-  "version": "0.2.3",
+  "version": "0.2.5",
   "private": true,
   "type": "module",
   "main": "app/main.mjs",
   "scripts": {
-    "check": "node addons/market.mjs --check && node --test test/turns.test.js && node test/party.check.mjs && node test/addons.check.mjs",
+    "check": "node addons/market.mjs --check && node --test test/turns.test.js && node test/party.check.mjs && node test/addons.check.mjs && node test/changes.check.mjs",
     "pages": "node test/pages.check.mjs",
     "market": "node test/market.check.mjs",
     "start": "node start.mjs",

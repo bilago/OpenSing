@@ -316,6 +316,11 @@
   #addonToast { left: auto; right: 20px; }
   #addonToast { position: fixed; z-index: 5; left: 20px; bottom: 20px; width: min(420px, calc(100vw - 32px)); display: grid; gap: 10px; padding: 14px 16px; background: var(--ground); border: 3px solid #000; box-shadow: 5px 5px 0 var(--pale); }
   #addonToast h2 { font-size: 1.1rem; }
+  /* ---- What's new, at the top after an update ---- */
+  #whatsNew { margin: 22px 24px 0; }
+  #whatsNew ul { list-style: disc; padding-left: 1.2em; }
+  #whatsNew li { display: list-item; padding: 2px 0; border: 0; }
+  @media (max-width: 599px) { #whatsNew { margin-inline: 14px; } }
 
   dialog { width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 22px; background: var(--deep); color: var(--pale); border: 3px solid #000; box-shadow: 6px 6px 0 var(--pale); overflow: auto; overflow-wrap: anywhere; }
   dialog::backdrop { background: rgb(0 0 0 / .72); }
@@ -420,6 +425,7 @@
   details.addon details.more > * + * { margin-top: 10px; }
   details.addon details.more label { display: grid; gap: 6px; font-weight: 600; }
   details.addon details.more ol { display: grid; gap: 8px; padding-left: 1.4em; list-style: decimal; }
+  details.addon pre.log { max-height: 16em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .85rem; }
   details.addon form select { min-height: 44px; padding: 6px 10px; font: inherit; }
   details.addon form output { font-weight: 800; }
   details.addon .manage { padding-top: 10px; border-top: 2px solid #000; }
@@ -514,6 +520,13 @@
   </div>
 </div>
 </div>
+
+<!-- In the app, after an update: what changed since the host last chose Got it (app/changes.mjs). -->
+<section id="whatsNew" class="card" hidden aria-labelledby="whatsNewTitle">
+  <h2 id="whatsNewTitle"></h2>
+  <div id="whatsNewList"></div>
+  <div class="row"><button type="button" class="primary" id="whatsNewOk">Got it</button></div>
+</section>
 
 <!-- Controls: the windows the host can open. -->
 <div id="controlsMenu" popover>
@@ -865,8 +878,8 @@
   <div class="card" id="remoteCard">
     <h2>Admin on another device</h2>
     <p class="note">Run the party from your phone: the queue, the next song, the volume and requests. Settings and the sound stay on this computer. Anyone on your Wi-Fi with the password can do the same.</p>
-    <form id="remoteForm" class="newList">
-      <input id="remotePass" type="password" minlength="6" maxlength="100" required autocomplete="new-password" placeholder="New password" aria-label="Password for admin on another device" data-tip="Password required to open admin from a phone or tablet on your Wi-Fi">
+    <form id="remoteForm" class="newList" data-tip="Password required to open admin from a phone or tablet on your Wi-Fi">
+      <input id="remotePass" type="password" minlength="6" maxlength="100" required autocomplete="new-password" placeholder="New password" aria-label="Password for admin on another device">
       <button id="remoteSave">Save</button>
     </form>
     <label class="check" data-tip="Allow opening the live admin controls from another device on your Wi-Fi"><input type="checkbox" class="switch" id="remoteOn"> Open admin from your phone</label>
@@ -925,7 +938,7 @@
           </div>
         </div>
       </div>
-      <ul id="files"></ul></div>
+      <ul id="files"></ul><p id="filesGone" class="note" hidden></p></div>
     <div class="group" id="found" hidden><h2 id="foundTitle"></h2><ul id="results"></ul></div>
   </div>
   <button type="button" id="go"></button>
@@ -1500,8 +1513,9 @@ const songRow = (s, more = true) => {
       ...(s.lyrics !== 'cdg' && (s.lyrics !== 'video' || s.tags?.source === 'youtube')
         ? [icon('again', 'Make again', () => { send({ type: 'remake', id: s.id }); say(`${s.title} will be made again. It plays as it is until then.`); }, `Make again: ${full(s)}`)]
         : []),
-      ...(!['cdg', 'video'].includes(s.lyrics)
-        ? [s.tags?.duet
+      // An add-on's maker ignores the choice, so it is only offered while songs are made on this computer.
+      ...(!['cdg', 'video'].includes(s.lyrics) && !state.machine?.makers?.some((x) => x.id === state.set.maker && x.ready)
+        ? [(s.tags?.duet ?? s.duet)
           ? icon('solo', 'Make as single singer', () => { send({ type: 'remake', id: s.id, duet: false }); say(`${s.title} will be made again as a single-singer song. It plays as it is until then.`); }, `Make ${full(s)} as a single singer`)
           : icon('duet', 'Make as duet', () => { send({ type: 'remake', id: s.id, duet: true }); say(`${s.title} will be made again as a duet. It plays as it is until then.`); }, `Make ${full(s)} as a duet`)]
         : []),
@@ -1666,7 +1680,7 @@ function resultRow(s) {
 }
 
 // Saved songs and the music folder show as you type. The external search only runs when asked.
-let fileHits = [], fileQ = '', filesTimer, folderReach;
+let fileHits = [], fileQ = '', fileGone = [], filesTimer, folderReach;
 let bookData = null, bookLetter = '', bookPage = 0, bookLoaded = false, bookSort = 'artist', bookQ = '', adminBookOpen = false, bookFilterTimer;
 const BOOK_LETTERS = ['', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), '#'];
 function askBook(letter = bookLetter, page = null, sort = bookSort, q = bookQ) {
@@ -1794,6 +1808,7 @@ $('noTips').onchange = () => setNoTips($('noTips').checked);
 if (store.get('noTips') === '1') setNoTips(true);
 function showFiles() {
   const q = $('q').value.trim();
+  $('filesGone').hidden = true;
   if (!state.set.folder && !state.machine?.stores) { // with an add-on's store there is something to search without one
     $('bookBar').hidden = true;
     $('files').dataset.sig = '';
@@ -1812,6 +1827,9 @@ function showFiles() {
   $('bookBar').hidden = true;
   if (fileQ !== q) return; // still waiting for the helper
   fill('files', fileHits ?? [], resultRow, fileHits ? (state.set.folder ? 'No songs in your music folder match.' : 'No songs match.') : 'Your music folder can’t be found on this computer. Choose it again in Settings.');
+  // Some folders there and some not (an unplugged drive, say): the songs found, and which folders can't be.
+  $('filesGone').textContent = `Can’t be found on this computer, so its songs are left out: ${fileGone.join(', ')}`;
+  $('filesGone').hidden = !fileHits || !fileGone.length;
 }
 function askFiles() {
   clearTimeout(filesTimer);
@@ -2231,14 +2249,18 @@ function showAddons() {
     // until the host opens it, with the add-on's instructions as a link. OpenSing draws it, as it does the rest.
     const plain = (x) => !x.dataset.advanced, deep = (x) => !!x.dataset.advanced;
     const guide = /^https:\/\//.test(l?.guide ?? '') ? part('a', { href: l.guide, target: '_blank', rel: 'noreferrer', textContent: 'Instructions' }) : null;
-    const more = inputs.some(deep) || buttons.some(deep) ? part('details', { className: 'more', open: openMore.has(a.name) }, part('summary', { textContent: 'Advanced' }),
-      ...(guide ? [part('p', { className: 'note' }, guide)] : []), ...inputs.filter(deep), part('div', { className: 'row' }, ...buttons.filter(deep))) : null;
+    // One being built (loaded from a folder): how long each of its parts last took, and its own recent log lines. As text.
+    const took = Object.entries(l?.took ?? {}).map(([name, s]) => `${name} ${s} s`).join(', ');
+    const trace = Array.isArray(l?.log) ? [part('p', { className: 'note', textContent: took ? `Last took: ${took}.` : 'None of its parts has run yet.' }),
+      part('pre', { className: 'log', textContent: l.log.join('\n') ||'Nothing in its log yet.' })] : [];
+    const more = inputs.some(deep) || buttons.some(deep) || trace.length ? part('details', { className: 'more', open: openMore.has(a.name) }, part('summary', { textContent: 'Advanced' }),
+      ...(guide ? [part('p', { className: 'note' }, guide)] : []), ...inputs.filter(deep), part('div', { className: 'row' }, ...buttons.filter(deep)), ...trace) : null;
     if (more) more.dataset.more = a.name;
     // How to set it up, in the add-on's own steps: a numbered list, closed until the host wants it.
     const steps = l?.steps?.length ? part('details', { className: 'more', open: openMore.has(`${a.name} steps`) }, part('summary', { textContent: 'How to set it up' }),
       part('ol', {}, ...l.steps.map((text) => part('li', { textContent: text })))) : null;
     if (steps) steps.dataset.more = `${a.name} steps`;
-    const form = part('form', { hidden: !inApp || (!inputs.length && !buttons.length) }, ...inputs.filter(plain), part('div', { className: 'row' }, ...buttons.filter(plain)),
+    const form = part('form', { hidden: !inApp || (!inputs.length && !buttons.length && !trace.length) }, ...inputs.filter(plain), part('div', { className: 'row' }, ...buttons.filter(plain)),
       ...(more ? [more] : guide ? [part('p', { className: 'note' }, guide)] : []));
     form.oninput = (e) => { if (e.target.dataset.key) e.target.dataset.dirty = '1'; };
     form.onsubmit = (e) => { e.preventDefault(); buttons.find((b) => b.className === 'primary')?.click(); };
@@ -2440,6 +2462,8 @@ function show() {
   // The app asks before closing during a song.
   if ((!!cur && playing) !== appPlaying) window.opensing?.playing(appPlaying = !!cur && playing);
 
+  $('moreTime').hidden = state.rest?.left == null;
+  $('restart').hidden = !$('moreTime').hidden;
   for (const id of ['auto', 'hold']) $(id).checked = set[id];
   for (const id of Object.keys(UNITS)) if (performance.now() - (moved[id] ?? -1e4) > 1000) $(id).value = set[id];
   const curKey = cur?.key ?? 0;
@@ -2516,6 +2540,7 @@ for (const b of document.querySelectorAll('[data-step]')) {
 // The break between songs, in 30 second steps up to 10 minutes.
 const breakText = (g) => (!g ? 'No wait' : g < 60 ? `${g} sec` : `${Math.floor(g / 60)}${g % 60 ? '½' : ''} min`);
 const setGap = (by) => send({ type: 'set', gap: Math.max(0, Math.min(600, state.set.gap + by)) });
+$('moreTime').onclick = () => send({ type: 'moreTime', take: state.take });
 $('gapDown').onclick = () => setGap(-30);
 $('gapUp').onclick = () => setGap(30);
 
@@ -2647,6 +2672,7 @@ function receive(m) {
   } else if (m.type === 'files') {
     fileQ = m.q;
     fileHits = m.items;
+    fileGone = m.missing ?? [];
     if ($('find').open) showHits();
   } else if (m.type === 'book') {
     bookData = m;
@@ -2793,6 +2819,19 @@ $('sessionForm').onsubmit = (e) => {
   e.preventDefault();
   if (send({ type: 'newSession', code: $('newCode').value.toUpperCase().replace(/[^A-Z0-9]/g, '') })) $('session').close();
 };
+// What's new since the last Got it, after an update. Only the app knows; admin elsewhere shows nothing.
+window.opensing?.whatsNew().then((w) => {
+  if (!w) return;
+  $('whatsNewTitle').textContent = `New in OpenSing ${w.notes[0].version}`; // the newest notes, even if this version has none
+  // Each version's own heading only when there's more than one (an update that skipped some).
+  $('whatsNewList').replaceChildren(...w.notes.flatMap((n) => {
+    const list = el('ul');
+    list.append(...n.lines.map((line) => el('li', line)));
+    return w.notes.length > 1 ? [el('h3', n.version), list] : [list];
+  }));
+  $('whatsNew').hidden = false;
+});
+$('whatsNewOk').onclick = () => { $('whatsNew').hidden = true; window.opensing.dismissWhatsNew(); };
 window.opensing?.onClose(() => { if (!$('quit').open) $('quit').showModal(); });
 // The safe answer is the highlighted one, as in the close question. With no second answer, it's a message with one button.
 window.opensing?.onConfirm?.(({ title, text, yes, no, lead }) => new Promise((done) => {

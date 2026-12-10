@@ -1,0 +1,13 @@
+{
+  "0.3.0": [
+    "Choose several music folders in Settings, not just one.",
+    "Drag the bar under the song to jump to any part of it.",
+    "+30s gives the next singer a little longer during the break.",
+    "Phones join again by themselves when they wake up.",
+    "The TV says whose song is being made.",
+    "When a song ends early, the TV hides its video straight away.",
+    "With Start songs automatically on, a song that is ready while nothing plays now starts by itself.",
+    "On a phone, admin goes back to the top after you add a song.",
+    "Updating on Windows works on computers where it said the download wasn’t signed."
+  ]
+}

@@ -6,13 +6,14 @@
 //   npm run app -- --local   this PC only
 import { app, BrowserWindow, dialog, ipcMain, Notification, powerSaveBlocker, shell } from 'electron';
 import { spawn, execFileSync } from 'node:child_process';
-import { appendFileSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rm, writeFileSync } from 'node:fs';
+import { accessSync, appendFileSync, constants, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rm, writeFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { basePython, data, installed, node, python } from '../runtime-paths.mjs';
 import { addons } from './addons.mjs';
+import { newer, readSeen, seenAtStart, unseen, writeSeen } from './changes.mjs';
 
 const root = path.join(import.meta.dirname, '..');
 // Chrome is optional: without it, pages open in the default browser and admin has no Cast to a TV.
@@ -27,16 +28,14 @@ const icon = (ext) => path.join(import.meta.dirname, `icon.${ext}`);
 const loading = path.join(import.meta.dirname, 'loading.html');
 const FEED = 'a-streetcoder/OpenSing';
 const latest = async (repo) => {
-  const r = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers: { 'User-Agent': 'OpenSing' } });
+  // OPENSING_TEST_FEED is for trying an update before a release: an address that answers like GitHub's. What it offers
+  // must still be signed by StreetCoding, as any update must.
+  const r = await fetch(process.env.OPENSING_TEST_FEED || `https://api.github.com/repos/${repo}/releases/latest`, { headers: { 'User-Agent': 'OpenSing' } });
   if (!r.ok) throw new Error('Couldn’t reach GitHub. Check the internet connection and try again.');
   return r.json();
 };
-// Whether version a (v1.2.3) is newer than b.
-const newer = (a, b) => {
-  const [x, y] = [a, b].map((v) => v.replace(/^v/, '').split('.').map(Number));
-  for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
-  return false;
-};
+// The last version whose notes the host said Got it to (What's new, changes.mjs).
+const seenFile = path.join(data, 'helper/seen-version.txt');
 
 // Runs the helper's Python for Settings and answers with whether it worked and its last line. onLine gets each line
 // as it comes, for progress.
@@ -146,6 +145,13 @@ function run() {
     try { renameSync(log, log.replace(/\.log$/, '.previous.log')); } catch { /* the first run */ }
     writeFileSync(log, `OpenSing app started ${new Date().toISOString()}\n`);
     const hide = (text) => text.replace(/key=[0-9a-f]+/g, 'key=HIDDEN');
+    // What's new (changes.mjs): read before begin() makes the helper's Python, which tells an update from a fresh install.
+    const record = readSeen(seenFile);
+    let seen = seenAtStart(record, existsSync(python), app.getVersion());
+    const dismiss = () => {
+      try { writeSeen(seenFile, app.getVersion()); seen = app.getVersion(); } catch (err) { note(`\nWhat's new: ${err.message}\n`); }
+    };
+    if (!record && seen === app.getVersion()) dismiss(); // a fresh install starts the record
     begin();
     // Settings. Only this window may ask.
     const mine = (e) => e.sender === win.webContents;
@@ -161,6 +167,14 @@ function run() {
       const r = await dialog.showOpenDialog(win, { title, properties: ['openDirectory'] });
       return r.canceled ? null : r.filePaths[0];
     };
+    ipcMain.handle('whats-new', (e) => {
+      if (!mine(e)) return null;
+      try {
+        const notes = unseen(JSON.parse(readFileSync(path.join(root, 'public/changes.json'), 'utf8')), app.getVersion(), seen);
+        return notes.length ? { version: app.getVersion(), notes } : null;
+      } catch (err) { note(`\nWhat's new: ${err.message}\n`); return null; }
+    });
+    ipcMain.handle('whats-new-dismiss', (e) => { if (mine(e)) dismiss(); });
     ipcMain.handle('choose-folder', (e) => (mine(e) ? chooseFolder('Choose your music folder') : null));
     // Add-ons: Settings lists, installs and removes them (addons.mjs).
     const migrateAddons = addons({ data, root, ipcMain, mine, confirm, runPython, chooseFolder, note, official: 'a-streetcoder/OpenSing',
@@ -270,41 +284,92 @@ function run() {
       return (await powershell(`Start-Process -FilePath '${script.replaceAll("'", "''")}' -Verb RunAs -Wait -WindowStyle Hidden; 'ok'`)).includes('ok');
     }
 
-    // Updates come from the newest GitHub release of this version's repo. Windows downloads the installer, checks it is
-    // signed by StreetCoding, and runs it silently; it restarts OpenSing when done. A Mac opens the release page,
-    // since macOS only updates apps in place when they're signed by an Apple Developer ID.
+    // Updates come from the newest GitHub release of this version's repo. The app downloads the installer (Windows) or
+    // the disk image (Mac), checks it is signed by StreetCoding, puts it in place and starts again. A Mac app that
+    // can't replace itself (still in Downloads, or in a folder it may not write to) opens the release page instead.
     async function checkForUpdate() {
       try {
-        // Each update's installer is 300 MB and stayed in the temp folder. One still installing is in use, so it stays
+        // Each update's download is 300 MB and stayed in the temp folder. One still installing is in use, so it stays
         // until the next start.
         const temp = app.getPath('temp');
-        for (const f of readdirSync(temp)) if (/^OpenSing-Setup-.*\.exe$/.test(f)) rm(path.join(temp, f), { force: true }, () => {});
+        for (const f of readdirSync(temp)) if (/^OpenSing-(Setup-.*\.exe|.*-mac\.dmg)$/.test(f)) rm(path.join(temp, f), { force: true }, () => {});
         const release = await latest(FEED);
         if (!newer(release.tag_name, app.getVersion())) return;
         const yes = await confirm(`OpenSing ${release.tag_name.replace(/^v/, '')} is out`,
-          process.platform === 'win32' ? 'It downloads now and OpenSing starts again by itself. Your songs and settings stay.'
-            : 'Download it from the page that opens and drag it to Applications. Your songs and settings stay.', 'Update now', 'Later', 'yes');
+          'It downloads now and OpenSing starts again by itself. Your songs and settings stay.', 'Update now', 'Later', 'yes');
         if (!yes) return;
         const r = await install(release).catch((err) => ({ ok: false, text: err.message }));
         if (!r.ok) confirm('The update didn’t work', r.text, 'OK');
       } catch (err) { note(`\nUpdate check: ${err.message}\n`); }
     }
 
-    async function install(release) {
-      if (process.platform !== 'win32') {
-        shell.openExternal(release.html_url);
-        return { ok: false, text: 'Download it from the page that opened, then drag it to Applications.' };
-      }
-      const asset = release.assets.find((a) => /^OpenSing-Setup-.*\.exe$/.test(a.name));
-      if (!asset) return { ok: false, text: 'That release has no Windows installer yet. Try again later.' };
+    // Downloads one of a release's files to the temp folder, with the progress on the taskbar or Dock.
+    async function download(asset) {
       const file = path.join(app.getPath('temp'), asset.name);
-      new Notification({ title: 'Downloading the update', body: 'The party carries on meanwhile. The taskbar button shows how far it’s got.' }).show();
+      new Notification({ title: 'Downloading the update', body: 'The party carries on meanwhile.' }).show();
       const r = await fetch(asset.browser_download_url);
-      if (!r.ok) return { ok: false, text: 'The download didn’t work. Check the internet connection and try again.' };
+      if (!r.ok) throw new Error('The download didn’t work. Check the internet connection and try again.');
       let got = 0;
       const progress = new Transform({ transform(chunk, _, next) { got += chunk.length; win.isDestroyed() || win.setProgressBar(got / asset.size); next(null, chunk); } });
       await pipeline(Readable.fromWeb(r.body), progress, createWriteStream(file));
       if (!win.isDestroyed()) win.setProgressBar(-1);
+      return file;
+    }
+
+    // OpenSing is gone for a while, which looks like a crash without a word first.
+    async function goingAway() {
+      new Notification({ title: 'Updating OpenSing', body: 'This takes a few minutes. It opens again by itself.' }).show();
+      await win.loadFile(loading).catch(() => {});
+      call('step', 'Updating. This takes a few minutes, and OpenSing opens again by itself.');
+      await new Promise((done) => setTimeout(done, 3000));
+      closing = true; // no "a song is playing" question
+    }
+
+    // A Mac: the new app comes in a disk image. It must be signed by StreetCoding's Apple Developer ID and notarized,
+    // or it isn't installed. A small shell script then waits for this app to close, swaps the app (keeping the old
+    // one until the new one is in place) and opens it.
+    const run = (cmd, args) => new Promise((done) => {
+      let out = '';
+      const p = spawn(cmd, args);
+      for (const s of [p.stdout, p.stderr]) s.on('data', (d) => { out += d; });
+      p.on('exit', (code) => done({ ok: code === 0, out })).on('error', (err) => done({ ok: false, out: err.message }));
+    });
+    const OURS = 'anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists'
+      + ' and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = "D37Z4S3883"';
+    const SWAP = 'while kill -0 "$1" 2>/dev/null; do sleep 0.5; done; rm -rf "$2.old"; mv "$2" "$2.old" || exit 1; '
+      + 'if ditto "$3/OpenSing.app" "$2"; then rm -rf "$2.old"; else rm -rf "$2"; mv "$2.old" "$2"; fi; '
+      + 'hdiutil detach "$3" -force; rm -f "$4"; open "$2"';
+    async function installMac(release) {
+      const bundle = path.resolve(process.execPath, '../../..'), page = () => {
+        shell.openExternal(release.html_url);
+        return { ok: false, text: 'Download it from the page that opened, then drag it to Applications.' };
+      };
+      const asset = release.assets.find((a) => /^OpenSing-.*-mac\.dmg$/.test(a.name));
+      if (!asset) return { ok: false, text: 'That release has no Mac app yet. Try again later.' };
+      try { accessSync(path.dirname(bundle), constants.W_OK); } catch { return page(); }
+      if (!bundle.endsWith('.app') || bundle.includes('/AppTranslocation/')) return page();
+      const file = await download(asset), at = path.join(app.getPath('temp'), 'OpenSing-update');
+      await run('hdiutil', ['detach', at, '-force']);
+      if (!(await run('hdiutil', ['attach', file, '-nobrowse', '-readonly', '-mountpoint', at])).ok) return { ok: false, text: 'The download couldn’t be opened. Try again.' };
+      const fresh = path.join(at, 'OpenSing.app');
+      const signed = await run('codesign', ['--verify', '--deep', '--strict', `-R=${OURS}`, fresh]), trusted = await run('spctl', ['--assess', '--type', 'execute', fresh]);
+      if (!signed.ok || !trusted.ok) {
+        note(`\nUpdate refused: ${signed.out} ${trusted.out}\n`);
+        await run('hdiutil', ['detach', at, '-force']);
+        return { ok: false, text: 'The download isn’t signed by StreetCoding, so it wasn’t installed.' };
+      }
+      stop();
+      await goingAway();
+      spawn('/bin/sh', ['-c', SWAP, 'sh', String(process.pid), bundle, at, file], { detached: true, stdio: 'ignore' }).unref();
+      app.quit();
+      return { ok: true };
+    }
+
+    async function install(release) {
+      if (process.platform !== 'win32') return installMac(release);
+      const asset = release.assets.find((a) => /^OpenSing-Setup-.*\.exe$/.test(a.name));
+      if (!asset) return { ok: false, text: 'That release has no Windows installer yet. Try again later.' };
+      const file = await download(asset);
       const q = file.replaceAll("'", "''");
       const sig = await powershell(`$s = Get-AuthenticodeSignature -LiteralPath '${q}'; "$($s.Status) $($s.SignerCertificate.Subject)"`);
       if (!/^Valid .*CN=STREETCODING LTD/m.test(sig)) {
@@ -312,15 +377,9 @@ function run() {
         return { ok: false, text: 'The download isn’t signed by StreetCoding, so it wasn’t installed.' };
       }
       stop(); // the installer replaces node.exe and the rest, so nothing may be running from the install folder
-      // OpenSing is gone for a few minutes (2½ on the owner's PC, 2026-12-02), which looks like a crash without a word
-      // first. The installer runs with its own progress window, not silently, so there's always something on screen.
-      const text = 'Updating. This takes a few minutes, and OpenSing opens again by itself.';
-      new Notification({ title: 'Updating OpenSing', body: 'This takes a few minutes. It opens again by itself.' }).show();
-      await win.loadFile(loading).catch(() => {});
-      call('step', text);
-      await new Promise((done) => setTimeout(done, 3000));
+      // The installer runs with its own progress window, not silently, so there's always something on screen.
+      await goingAway();
       spawn(file, ['--updated', '--force-run'], { detached: true, stdio: 'ignore' }).unref();
-      closing = true; // no "a song is playing" question
       app.quit();
       return { ok: true };
     }

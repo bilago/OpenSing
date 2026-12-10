@@ -333,7 +333,9 @@ class Helper:
         except Exception as e:  # a folder that's gone or can't be read
             logging.warning("Couldn't search the music folder: %s", e)
             items = None
-        await self.send({"type": "files", "rid": m["rid"], "q": m["q"], "items": items})
+        # Songs from the folders that are there, and which can't be found (an unplugged drive, say).
+        gone = await asyncio.to_thread(library.missing, str(m["folder"])) if items is not None else []
+        await self.send({"type": "files", "rid": m["rid"], "q": m["q"], "items": items, "missing": gone})
 
     async def browse(self, m):
         """Paginated karaoke-book view of the music folder(s)."""
@@ -478,7 +480,9 @@ class Helper:
         wait = 1
         while True:
             try:
-                # No size limit, so add-ons get the whole queue however long.
+                # No size limit, so add-ons get the whole queue however long: the helper only connects to our own
+                # party on this computer, and any limit smaller than what the party can store would make a long queue
+                # disconnect the helper on every reconnect.
                 async with websockets.connect(url, max_size=None) as ws:
                     await ws.send(json.dumps({"type": "hello", "role": "helper", "key": KEY, "busy": self.busy,
                                               "gpu": GPU, "maker": make.MAKER, "search": "on" if addons.sources() else "", "stores": addons.stores(),

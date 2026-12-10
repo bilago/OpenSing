@@ -81,7 +81,7 @@ step is one fixed method today.
 
 | Part | Fixed today | What an add-on adds | Stage |
 |---|---|---|---|
-| Things that happen | None | **Events**: ready, a song made, requested, started, ended and removed, a new party, the lists changed. Each guest's phone has an id of its own, sent with what they do. Later: a singer joins, the queue changes | Built; more in 2 |
+| Things that happen | None | **Events**: ready, a song made, requested, started, ended and removed, a new party, the lists changed, a singer joins, the queue changes. Each guest's phone has an id of its own, sent with what they do | Built |
 | Whose turn it is | One song per singer per round | A **turn rule** | 4 |
 | What a request carries | A song and a singer | **More to fill in**: a note, a dedication | Built |
 | Voting on who sings next | Nothing | A **button** on each song in the guests' queue and a **label** the host sees. The order stays the host's | Built |
@@ -149,9 +149,6 @@ The reason add-ons exist: support what we don't own and haven't seen.
 - **Sound cards.** First as packs: the driver, buffer and channels that work for a card, so a host with that card
   gets a low delay without tuning. Then drivers, for devices the built-in library can't open.
 - **Packs**, as a kind of add-on with no code: presets, song lists, sound-card settings. No warning to install.
-- **More events**: a singer joins, the queue changes.
-- **For builders**: more of what a card can show while one is being built: its log, and how long each part took;
-  a `try` that replays several presses and events in one go.
 
 ### Stage 3: making songs, and where sound goes
 

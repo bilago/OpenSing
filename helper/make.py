@@ -1096,12 +1096,21 @@ def make(folder, progress, original, info=None, title="", artist="", overlap=Non
 
     parts = ["backing", "lead", "bvox"]
     if checks.get("duet"):
-        # For duets, keep all voices under lead / lead1 / lead2 and omit bvox so harmonies don't bypass the singer sliders.
-        checks["duet_lead"] = "all voices"
-        (folder / "voices.wav").replace(folder / "lead.wav")
-        parts.remove("bvox")
-        if (folder / "lead1.wav").is_file() and (folder / "lead2.wav").is_file():
+        import soundfile as sf
+        lead, rate = sf.read(folder / "lead.wav", dtype="float32", always_2d=True)
+        bvox, _ = sf.read(folder / "bvox.wav", dtype="float32", always_2d=True)
+        checks["duet_lead"] = "karaoke" if singers_in_lead(lead, bvox, rate, lines) else "all voices"
+        if checks["duet_lead"] == "all voices":
+            # The karaoke model put a singer in the backing vocals. Then the lead is every voice, as duets were made
+            # before backing vocals had their own track, and there's no backing vocals track.
+            (folder / "voices.wav").replace(folder / "lead.wav")
+            parts.remove("bvox")
+        # Only use UNMIXX lead1/lead2 when duet_lead == "all voices" (bvox is not playing separately).
+        if checks.get("duet_lead") == "all voices" and (folder / "lead1.wav").is_file() and (folder / "lead2.wav").is_file():
             parts += ["lead1", "lead2"]
+        else:
+            for p in ("lead1.wav", "lead2.wav"):
+                (folder / p).unlink(missing_ok=True)
 
     progress("Saving the song")
     for part in parts:

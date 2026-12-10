@@ -19,5 +19,6 @@ helper/addon/
 public/extra.js
 helper/addons/
 helper/addons.json
+helper/seen-version.txt
 helper/addon-settings/
 dist-signed/

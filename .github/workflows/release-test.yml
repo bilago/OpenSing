@@ -1,0 +1,335 @@
+# Tests the installers a signing run made, on clean machines, before they go on a release. It needs no secrets and
+# signs nothing, so it has no approval step. Started by hand with the numbers of the two signing runs (the number at
+# the end of a run's address).
+#
+# - A fresh install: the whole first start, the party's pages, the helper, and one short song made (on the Mac; on
+#   Windows, only that the song maker loads, since these machines have no graphics card).
+# - The app updating itself from a pretend release (OPENSING_TEST_FEED): refused when it isn't signed by StreetCoding,
+#   installed when it is.
+# - An update from the newest release to this build, with that release's own updater. Releases before 0.2.5 can't be
+#   pointed at a pretend release: on Windows the new installer is then run the way their updater runs it, and on a Mac
+#   (which didn't update itself before 0.2.5) the job says so and stops.
+#
+# CLEAN: these steps run in PowerShell 7, which leaves its own module folders in PSModulePath. Releases up to 0.2.5
+# hand that on to Windows PowerShell, so windows-update still starts the old release without it. windows-fresh starts
+# the new build straight from PowerShell 7 to show the app strips PSModulePath itself.
+#
+# Not tested here: the timing of the words (the test song has none), microphones, and a song on a real graphics card.
+name: Release test
+
+on:
+  workflow_dispatch:
+    inputs:
+      windows_run:
+        description: The "Windows installer (signed)" run to test (leave empty to skip)
+      mac_run:
+        description: The "Mac app (signed and notarized)" run to test (leave empty to skip)
+      old:
+        description: The release to update from (leave empty for the newest)
+
+permissions:
+  contents: read
+  actions: read # the installers are another run's artifacts
+
+env:
+  DRIVE: node test/release/drive.mjs
+  FIRST_START: 2700 # seconds: the first start downloads about 4 GB
+
+jobs:
+  windows-fresh:
+    name: Windows, fresh install and self-update
+    if: inputs.windows_run != ''
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: OpenSing-Windows-signed, run-id: "${{ inputs.windows_run }}", github-token: "${{ github.token }}", path: new }
+
+      - name: Install
+        run: |
+          # The app asks about the firewall before it starts the party. With the rule there, it doesn't.
+          netsh advfirewall firewall add rule name=OpenSing dir=in action=allow protocol=TCP localport=8787 | Out-Null
+          $exe = (Get-ChildItem new -Recurse -Filter OpenSing-Setup-*.exe)[0].FullName
+          Start-Process $exe -ArgumentList '/S' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\opensing\OpenSing.exe"
+          for ($i = 0; $i -lt 60 -and -not (Test-Path $app); $i++) { Start-Sleep 5 }
+          if (-not (Test-Path $app)) { throw 'OpenSing.exe is not installed' }
+          "APP=$app" >> $env:GITHUB_ENV
+
+      - name: First start, with the whole download
+        run: |
+          (Start-Process $env:APP -ArgumentList '--local', '--remote-debugging-port=9333' -PassThru).Id > app.pid
+          ${{ env.DRIVE }} wait 8787 ${{ env.FIRST_START }}
+
+      - name: The party's pages answer and the helper has joined
+        run: |
+          ${{ env.DRIVE }} works 8787
+          $log = "$env:LOCALAPPDATA\OpenSing\helper\.tmp\app.log"
+          for ($i = 0; $i -lt 36 -and -not (Select-String -Path $log -Pattern 'Connected to the party' -Quiet); $i++) { Start-Sleep 5 }
+          if (-not (Select-String -Path $log -Pattern 'Connected to the party' -Quiet)) { throw 'The helper did not join the party' }
+          Select-String -Path $log -Pattern 'Graphics card|Connected to the party' | ForEach-Object { $_.Line }
+          taskkill /PID (Get-Content app.pid) /T /F
+
+      # No song is made here: without a graphics card one takes hours (14 minutes for each of 7 pieces of a 30 second
+      # clip, 2026-12-08). The Mac job makes one. This checks that what a song needs was installed and loads.
+      - name: What a song needs is installed and loads
+        run: |
+          $root = "$env:LOCALAPPDATA\Programs\opensing\resources\app"
+          $env:OPENSING_DATA = "$env:LOCALAPPDATA\OpenSing"
+          $env:PATH = "$root\runtime\ffmpeg;$env:PATH"
+          ffmpeg -version | Select-Object -First 1
+          & "$env:LOCALAPPDATA\OpenSing\python\Scripts\python.exe" -c "import sys; sys.path.insert(0, sys.argv[1]); import make, torch, torchaudio, onnxruntime, soundfile; from audio_separator.separator import Separator; print('torch', torch.__version__, '| the song maker loads')" "$root\helper"
+          if ($LASTEXITCODE) { throw 'The song maker does not load' }
+
+      - name: An update that isn't signed by StreetCoding is refused
+        run: |
+          New-Item -ItemType Directory bad | Out-Null
+          $exe = (Get-ChildItem new -Recurse -Filter OpenSing-Setup-*.exe)[0]
+          Copy-Item $exe.FullName "bad\$($exe.Name)"
+          Add-Content "bad\$($exe.Name)" 'x' # one more byte: the signature no longer matches the file
+          $feed = Start-Process node -ArgumentList 'test/release/drive.mjs', 'feed', 'bad', '8765' -PassThru
+          $env:OPENSING_TEST_FEED = 'http://127.0.0.1:8765/latest.json'
+          (Start-Process $env:APP -ArgumentList '--local', '--remote-debugging-port=9333' -PassThru).Id > app.pid
+          ${{ env.DRIVE }} click 9333 300 Update now
+          ${{ env.DRIVE }} text 9333 900 signed by StreetCoding
+          ${{ env.DRIVE }} wait 8787 10
+          taskkill /PID (Get-Content app.pid) /T /F
+          Stop-Process -Id $feed.Id -Force
+
+      - name: A signed update installs, and OpenSing opens again by itself
+        run: |
+          $exe = (Get-ChildItem new -Recurse -Filter OpenSing-Setup-*.exe)[0]
+          Start-Process node -ArgumentList 'test/release/drive.mjs', 'feed', $exe.DirectoryName, '8765'
+          $env:OPENSING_TEST_FEED = 'http://127.0.0.1:8765/latest.json'
+          $old = (Start-Process $env:APP -ArgumentList '--local', '--remote-debugging-port=9333' -PassThru).Id
+          ${{ env.DRIVE }} click 9333 300 Update now
+          for ($i = 0; $i -lt 180 -and (Get-Process -Id $old -ErrorAction SilentlyContinue); $i++) { Start-Sleep 5 }
+          if (Get-Process -Id $old -ErrorAction SilentlyContinue) { throw 'OpenSing did not close to update' }
+          'OpenSing closed to update'
+          ${{ env.DRIVE }} wait 8787 1200
+
+      - name: The app's log, if something failed
+        if: failure()
+        run: Get-Content "$env:LOCALAPPDATA\OpenSing\helper\.tmp\app.log" -Tail 60 -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace 'key=[0-9a-f]+', 'key=HIDDEN' }
+
+  windows-update:
+    name: Windows, update from the newest release
+    if: inputs.windows_run != ''
+    runs-on: windows-latest
+    timeout-minutes: 120
+    defaults: { run: { shell: pwsh } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: OpenSing-Windows-signed, run-id: "${{ inputs.windows_run }}", github-token: "${{ github.token }}", path: new }
+
+      - name: Install the release and start it once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLD: ${{ inputs.old }}
+        run: |
+          # See CLEAN at the top. Start-Process -Environment would tie the app to this step, which closes it.
+          function Start-App { $null = Get-Command Start-Process; $keep = $env:PSModulePath; $env:PSModulePath = $null
+            try { Start-Process @args -PassThru } finally { $env:PSModulePath = $keep } }
+          netsh advfirewall firewall add rule name=OpenSing dir=in action=allow protocol=TCP localport=8787 | Out-Null
+          if (-not $env:OLD) { $env:OLD = gh release view --repo $env:GITHUB_REPOSITORY --json tagName --jq .tagName }
+          "Updating from $env:OLD"
+          # From 0.2.5 a release can be pointed at a pretend release, so its own updater is what gets tested.
+          "OWN_UPDATER=$([version]($env:OLD -replace '^v') -ge [version]'0.2.5')" >> $env:GITHUB_ENV
+          gh release download $env:OLD --repo $env:GITHUB_REPOSITORY --pattern 'OpenSing-Setup-*.exe' --dir old
+          Start-Process (Get-ChildItem old -Filter *.exe)[0].FullName -ArgumentList '/S' -Wait
+          $app = "$env:LOCALAPPDATA\Programs\opensing\OpenSing.exe"
+          for ($i = 0; $i -lt 60 -and -not (Test-Path $app); $i++) { Start-Sleep 5 }
+          "APP=$app" >> $env:GITHUB_ENV
+          $p = Start-App $app -ArgumentList '--local'
+          ${{ env.DRIVE }} wait 8787 ${{ env.FIRST_START }}
+          taskkill /PID $p.Id /T /F
+          (Get-FileHash "$env:LOCALAPPDATA\OpenSing\.dev.vars").Hash > key.hash
+
+      - name: The release updates itself to this build
+        if: env.OWN_UPDATER == 'True'
+        run: |
+          # See CLEAN at the top. Start-Process -Environment would tie the app to this step, which closes it.
+          function Start-App { $null = Get-Command Start-Process; $keep = $env:PSModulePath; $env:PSModulePath = $null
+            try { Start-Process @args -PassThru } finally { $env:PSModulePath = $keep } }
+          $exe = (Get-ChildItem new -Recurse -Filter OpenSing-Setup-*.exe)[0]
+          Start-Process node -ArgumentList 'test/release/drive.mjs', 'feed', $exe.DirectoryName, '8765'
+          $env:OPENSING_TEST_FEED = 'http://127.0.0.1:8765/latest.json'
+          $old = (Start-App $env:APP -ArgumentList '--local', '--remote-debugging-port=9333').Id
+          ${{ env.DRIVE }} click 9333 300 Update now
+          for ($i = 0; $i -lt 180 -and (Get-Process -Id $old -ErrorAction SilentlyContinue); $i++) { Start-Sleep 5 }
+          if (Get-Process -Id $old -ErrorAction SilentlyContinue) { throw 'OpenSing did not close to update' }
+
+      - name: The new installer, run the way the release's updater runs it
+        if: env.OWN_UPDATER != 'True'
+        run: Start-Process (Get-ChildItem new -Recurse -Filter OpenSing-Setup-*.exe)[0].FullName -ArgumentList '--updated', '--force-run'
+
+      - name: OpenSing is back as this build, with its data
+        run: |
+          ${{ env.DRIVE }} wait 8787 1500
+          ${{ env.DRIVE }} works 8787
+          $want = (Get-ChildItem new -Recurse -Filter OpenSing-Setup-*.exe)[0].Name -replace '^OpenSing-Setup-(.*)\.exe$', '$1'
+          $got = (Get-Content "$env:LOCALAPPDATA\Programs\opensing\resources\app\package.json" | ConvertFrom-Json).version
+          "installed: $got, wanted: $want"
+          if ($got -ne $want) { throw 'The old version is still installed' }
+          if ((Get-FileHash "$env:LOCALAPPDATA\OpenSing\.dev.vars").Hash -ne (Get-Content key.hash)) { throw 'The data folder was not kept' }
+          'The data folder was kept'
+
+      - name: The app's log, if something failed
+        if: failure()
+        run: Get-Content "$env:LOCALAPPDATA\OpenSing\helper\.tmp\app.log" -Tail 60 -ErrorAction SilentlyContinue | ForEach-Object { $_ -replace 'key=[0-9a-f]+', 'key=HIDDEN' }
+
+  mac:
+    name: Mac, fresh install and self-update
+    if: inputs.mac_run != ''
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      APP: /Applications/OpenSing.app
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: OpenSing-Mac-signed, run-id: "${{ inputs.mac_run }}", github-token: "${{ github.token }}", path: new }
+
+      - name: Install, as a download from the internet
+        run: |
+          DMG=$(find new -name 'OpenSing-*-mac.dmg' | head -1)
+          xattr -w com.apple.quarantine "0081;$(printf %x "$(date +%s)");Safari;" "$DMG"
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint /tmp/dmg
+          ditto /tmp/dmg/OpenSing.app "$APP"
+          hdiutil detach /tmp/dmg
+          # What a Mac decides when the app is first opened.
+          spctl --assess --type execute -vv "$APP"
+          # The "downloaded from the internet, open it?" question needs a person; the verdict above is the test.
+          xattr -dr com.apple.quarantine "$APP"
+
+      - name: First start, with the whole download
+        run: |
+          open -a "$APP" --args --local --remote-debugging-port=9333
+          $DRIVE wait 8787 $FIRST_START
+
+      - name: The party's pages answer and the helper has joined
+        run: |
+          $DRIVE works 8787
+          LOG="$HOME/Library/Application Support/OpenSing/helper/.tmp/app.log"
+          for i in $(seq 1 36); do grep -q "Connected to the party" "$LOG" && break; sleep 5; done
+          grep -E "Graphics card|Connected to the party" "$LOG"
+          grep -q "Connected to the party" "$LOG"
+          kill "$(pgrep -f "$APP/Contents/MacOS/OpenSing" | head -1)"; sleep 8
+
+      - name: A short song is made
+        env:
+          OPENSING_DATA: /Users/runner/Library/Application Support/OpenSing
+          PYTHONDONTWRITEBYTECODE: 1 # the app itself keeps these out of the app (runtime-paths.mjs); so does the test
+        run: |
+          ROOT="$APP/Contents/Resources/app"
+          PATH="$ROOT/runtime/ffmpeg:$PATH" "$OPENSING_DATA/python/bin/python" test/release/song.py "$ROOT/helper"
+
+      - name: The app is as it was signed, after running
+        run: codesign --verify --deep --strict -v "$APP"
+
+      - name: An update that isn't signed by StreetCoding is refused
+        run: |
+          mkdir -p bad/src && ditto "$APP" bad/src/OpenSing.app
+          codesign --force --deep -s - bad/src/OpenSing.app
+          hdiutil create -quiet -volname OpenSing -srcfolder bad/src -format UDZO bad/OpenSing-0.0.0-mac.dmg && rm -rf bad/src
+          $DRIVE feed bad 8765 & FEED=$!
+          open -a "$APP" --env OPENSING_TEST_FEED=http://127.0.0.1:8765/latest.json --args --local --remote-debugging-port=9333
+          $DRIVE click 9333 300 Update now
+          $DRIVE text 9333 900 signed by StreetCoding
+          $DRIVE wait 8787 10
+          kill "$(pgrep -f "$APP/Contents/MacOS/OpenSing" | head -1)" $FEED; sleep 8
+
+      - name: A signed update installs, and OpenSing opens again by itself
+        run: |
+          $DRIVE feed "$(dirname "$(find new -name 'OpenSing-*-mac.dmg' | head -1)")" 8765 &
+          open -a "$APP" --env OPENSING_TEST_FEED=http://127.0.0.1:8765/latest.json --args --local --remote-debugging-port=9333
+          sleep 5; OLD=$(pgrep -f "$APP/Contents/MacOS/OpenSing" | head -1)
+          $DRIVE click 9333 300 Update now
+          for i in $(seq 1 180); do
+            NEW=$(pgrep -f "$APP/Contents/MacOS/OpenSing" | head -1)
+            [ -n "$NEW" ] && [ "$NEW" != "$OLD" ] && break; sleep 5
+          done
+          [ -n "$NEW" ] && [ "$NEW" != "$OLD" ] || { echo "OpenSing did not open again"; exit 1; }
+          echo "OpenSing opened again by itself"
+          $DRIVE wait 8787 600
+          [ ! -e "$APP.old" ] || { echo "the old app was left behind"; exit 1; }
+
+      - name: The app's log, if something failed
+        if: failure()
+        run: tail -60 "$HOME/Library/Application Support/OpenSing/helper/.tmp/app.log" | sed -E 's/key=[0-9a-f]+/key=HIDDEN/g' || true
+
+  mac-update:
+    name: Mac, update from the newest release
+    if: inputs.mac_run != ''
+    runs-on: macos-latest
+    timeout-minutes: 120
+    env:
+      APP: /Applications/OpenSing.app
+      GH_TOKEN: ${{ github.token }}
+      OLD: ${{ inputs.old }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+
+      - name: Can the release update itself?
+        id: old
+        run: |
+          [ -n "$OLD" ] || OLD=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          echo "tag=$OLD" >> "$GITHUB_OUTPUT"
+          if [ "$(printf '%s\n' 0.2.5 "${OLD#v}" | sort -V | head -1)" = 0.2.5 ]; then echo "can=yes" >> "$GITHUB_OUTPUT"
+          else echo "$OLD is from before Mac apps updated themselves (0.2.5): nothing to test."; fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.old.outputs.can
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.old.outputs.can
+        with: { name: OpenSing-Mac-signed, run-id: "${{ inputs.mac_run }}", github-token: "${{ github.token }}", path: new }
+
+      - name: Install the release and start it once
+        if: steps.old.outputs.can
+        run: |
+          gh release download "${{ steps.old.outputs.tag }}" --repo "$GITHUB_REPOSITORY" --pattern 'OpenSing-*-mac.dmg' --dir old
+          hdiutil attach old/OpenSing-*-mac.dmg -nobrowse -readonly -mountpoint /tmp/dmg
+          ditto /tmp/dmg/OpenSing.app "$APP" && hdiutil detach /tmp/dmg
+          open -a "$APP" --args --local
+          $DRIVE wait 8787 $FIRST_START
+          kill "$(pgrep -f "$APP/Contents/MacOS/OpenSing" | head -1)"; sleep 8
+          shasum "$HOME/Library/Application Support/OpenSing/.dev.vars" | cut -d" " -f1 > key.hash
+
+      - name: The release updates itself to this build
+        if: steps.old.outputs.can
+        run: |
+          DMG=$(find new -name 'OpenSing-*-mac.dmg' | head -1)
+          $DRIVE feed "$(dirname "$DMG")" 8765 &
+          open -a "$APP" --env OPENSING_TEST_FEED=http://127.0.0.1:8765/latest.json --args --local --remote-debugging-port=9333
+          sleep 5; WAS=$(pgrep -f "$APP/Contents/MacOS/OpenSing" | head -1)
+          $DRIVE click 9333 300 Update now
+          for i in $(seq 1 180); do
+            NOW=$(pgrep -f "$APP/Contents/MacOS/OpenSing" | head -1)
+            [ -n "$NOW" ] && [ "$NOW" != "$WAS" ] && break; sleep 5
+          done
+          [ -n "$NOW" ] && [ "$NOW" != "$WAS" ] || { echo "OpenSing did not open again"; exit 1; }
+          $DRIVE wait 8787 600
+          $DRIVE works 8787
+          WANT=$(basename "$DMG" | sed -E 's/^OpenSing-(.*)-mac\.dmg$/\1/')
+          GOT=$(defaults read "$APP/Contents/Info" CFBundleShortVersionString)
+          echo "installed: $GOT, wanted: $WANT"
+          [ "$GOT" = "$WANT" ]
+          [ "$(shasum "$HOME/Library/Application Support/OpenSing/.dev.vars" | cut -d" " -f1)" = "$(cat key.hash)" ] && echo "The data folder was kept"
+
+      - name: The app's log, if something failed
+        if: failure()
+        run: tail -60 "$HOME/Library/Application Support/OpenSing/helper/.tmp/app.log" | sed -E 's/key=[0-9a-f]+/key=HIDDEN/g' || true
