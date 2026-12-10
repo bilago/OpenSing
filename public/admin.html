@@ -516,7 +516,7 @@
   </nav>
   <div class="acts">
     <button type="button" id="soundHere" hidden></button>
-    <button type="button" id="openFind" class="primary" aria-keyshortcuts="Control+K /" data-tip="Search saved songs, music folders, or paste a YouTube link">Add a song<kbd>Ctrl+K</kbd></button>
+    <button type="button" id="openFind" class="primary" aria-keyshortcuts="Control+K /" data-tip="Search saved songs or music folders">Add a song<kbd>Ctrl+K</kbd></button>
   </div>
 </div>
 </div>
@@ -648,8 +648,8 @@
   </div>
   <div class="card">
     <h2>Playback</h2>
-    <p class="note">Applies during playback to all songs, including already-saved CD+Gs and YouTube tracks.</p>
-    <label class="check" data-tip="Adjusts playback volume in real time so all songs (including existing CD+Gs and YouTube tracks) play at a steady loudness"><input type="checkbox" class="switch" id="normalize"> Match song volume (loudness normalization)</label>
+    <p class="note">Applies during playback to all songs, including already-saved CD+Gs and video tracks.</p>
+    <label class="check" data-tip="Adjusts playback volume in real time so all songs (including existing CD+Gs and video tracks) play at a steady loudness"><input type="checkbox" class="switch" id="normalize"> Match song volume (loudness normalization)</label>
     <div class="setting" id="normalizeTargetRow" hidden data-tip="Target loudness in LUFS. -14 LUFS is standard; -12/-10 is louder, -16/-18 is quieter with more headroom">
       <label for="normalizeTarget">Target loudness</label>
       <select id="normalizeTarget">
@@ -707,7 +707,7 @@
     <div class="tools">
       <input id="filter" type="search" maxlength="120" autocomplete="off" placeholder="Filter saved songs" aria-label="Filter saved songs">
       <input id="adminBookFilter" type="search" maxlength="120" autocomplete="off" placeholder="Filter by title, artist, or tag" aria-label="Filter by title, artist, or tag" hidden>
-      <button type="button" id="searchMore" data-tip="Search YouTube or external add-ons for more songs">Search externally</button>
+      <button type="button" id="searchMore" data-tip="Search external add-ons for more songs">Search externally</button>
     </div>
     <div id="savedSongsView">
       <div class="chiprow">
@@ -851,10 +851,10 @@
 
   <div class="card">
     <h2>Between-song music</h2>
-    <p class="note">Optional YouTube playlist or local folder of MP3s that fades in between karaoke songs and fades out when the next singer starts.</p>
+    <p class="note">Optional local folder of MP3s that fades in between karaoke songs and fades out when the next singer starts.</p>
     <label class="check" data-tip="Play between-song music when no karaoke song is active"><input type="checkbox" class="switch" id="bgOn"> Play between-song music</label>
     <form id="bgForm" class="newList">
-      <input id="bgPlaylist" maxlength="400" autocomplete="off" placeholder="YouTube playlist URL or MP3 folder" aria-label="YouTube playlist URL or MP3 folder" data-tip="YouTube playlist URL or folder of MP3s to play softly between singers">
+      <input id="bgPlaylist" maxlength="400" autocomplete="off" placeholder="MP3 folder path" aria-label="MP3 folder path" data-tip="Folder of MP3s to play softly between singers">
       <button type="submit">Save</button>
       <button type="button" id="bgFolderChoose" class="app-only" data-tip="Pick a folder of MP3s on this computer">Folder</button>
     </form>
@@ -917,7 +917,7 @@
     <h2 id="findTitle">Add a song</h2>
     <button type="button" id="closeFind">Close</button>
     <div class="search-box">
-      <input id="q" maxlength="120" autocomplete="off" aria-label="Song, artist, or YouTube link" placeholder="Song, artist, or YouTube link" autofocus>
+      <input id="q" maxlength="120" autocomplete="off" aria-label="Song or artist" placeholder="Song or artist" autofocus>
       <button type="button" id="clearQ" aria-label="Clear search" hidden>×</button>
     </div>
   </form>
@@ -1834,28 +1834,25 @@ function showFiles() {
 function askFiles() {
   clearTimeout(filesTimer);
   const q = $('q').value.trim();
-  // The music folder, and what add-ons' stores have: either is enough to ask (skip for YouTube links).
-  if (q.length >= 2 && !YT_URL.test(q) && (state.set.folder || state.machine?.stores) && state.helper) filesTimer = setTimeout(() => send({ type: 'files', q }), 200);
+  // The music folder, and what add-ons' stores have: either is enough to ask.
+  if (q.length >= 2 && (state.set.folder || state.machine?.stores) && state.helper) filesTimer = setTimeout(() => send({ type: 'files', q }), 200);
   showFiles();
 }
 function showHits() {
   $('clearQ').hidden = !$('q').value;
-  const q = $('q').value.trim(), isYt = YT_URL.test(q), hits = q && !isYt ? matching(saved.songs, q) : [];
-  $('find').classList.toggle('yt', isYt);
-  $('hits').closest('.group').hidden = isYt;
-  $('files').closest('.group').hidden = isYt;
-  if (isYt) $('search').after($('go'));
-  else $('matches').after($('go'));
-  if (!isYt) {
-    fill('hits', hits, (s) => songRow(s, false), q ? 'No saved songs match.' : 'Type to search your saved songs.');
-    showFiles();
-  }
-  // Search externally is the secret: only once it's unlocked and the add-on is installed; YouTube links always work.
-  $('go').hidden = !isYt && !state.external;
-  $('go').className = (isYt || (q && !hits.length && !(fileQ === q && fileHits?.length))) ? 'primary' : '';
+  const q = $('q').value.trim(), hits = q ? matching(saved.songs, q) : [];
+  $('find').classList.remove('yt');
+  $('hits').closest('.group').hidden = false;
+  $('files').closest('.group').hidden = false;
+  $('matches').after($('go'));
+  fill('hits', hits, (s) => songRow(s, false), q ? 'No saved songs match.' : 'Type to search your saved songs.');
+  showFiles();
+  // Search externally is the secret: only once it's unlocked and the add-on is installed.
+  $('go').hidden = !state.external;
+  $('go').className = (q && !hits.length && !(fileQ === q && fileHits?.length)) ? 'primary' : '';
   if (searching) return;
   $('go').disabled = q.length < 2;
-  $('go').textContent = isYt ? 'Look up YouTube link' : (q ? `Search externally for “${q}”` : 'Search externally');
+  $('go').textContent = q ? `Search externally for “${q}”` : 'Search externally';
 }
 
 function type() { // the search has changed, so the external results no longer match it

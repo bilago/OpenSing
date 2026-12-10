@@ -622,13 +622,9 @@ export class Party extends DurableObject {
       return this.send(ws, { type: 'results', items: [], error: 'Wait a moment, then search again.' });
     }
     const helper = this.helper();
-    const isYt = !!youtubeId(q);
-    if (!isYt && !this.s.set.banana) return; // the secret is locked, so there's no general external search
+    if (!this.s.set.banana) return; // the secret is locked, so there's no general external search
     if (!helper) {
       return this.send(ws, { type: 'results', items: [], error: 'The host’s helper is off, so you can’t search externally. You can still pick a saved song.' });
-    }
-    if (isYt && !this.who(helper).machine?.search) {
-      return this.send(ws, { type: 'results', items: [], error: 'YouTube links need a source add-on (such as YouTube links) enabled in OpenSing.' });
     }
     const rid = crypto.randomUUID();
     ws.serializeAttachment({ ...me, searched: Date.now(), rid });

@@ -195,7 +195,7 @@
       <p id="closed" hidden>The host isn’t taking requests right now. You can still look through the songs.</p>
       <form id="search">
         <div class="search-box">
-          <input id="q" type="search" maxlength="120" autocomplete="off" enterkeyhint="search" aria-label="Song, artist, or YouTube link" placeholder="Song, artist, or YouTube link">
+          <input id="q" type="search" maxlength="120" autocomplete="off" enterkeyhint="search" aria-label="Song or artist" placeholder="Song or artist">
           <button type="button" id="clearQ" aria-label="Clear search" hidden>×</button>
         </div>
       </form>
@@ -545,8 +545,7 @@ function endSearch() {
   clearTimeout(searching);
   searching = null;
   $('go').disabled = false;
-  const q = $('q').value.trim();
-  $('go').textContent = YT_URL.test(q) ? 'Look up YouTube link' : 'Search externally';
+  $('go').textContent = 'Search externally';
 }
 
 function type() { // the search has changed, so the external results no longer match it
@@ -557,15 +556,13 @@ function type() { // the search has changed, so the external results no longer m
   $('found').hidden = true;
   $('results').replaceChildren();
   $('songsTitle').textContent = q ? 'In the database' : 'Ready to sing';
-  const isYt = YT_URL.test(q);
-  $('songs').closest('section').hidden = isYt;
-  if (isYt) $('search').after($('go'));
-  else $('folder').after($('go'));
-  $('go').className = isYt ? 'big' : '';
-  $('go').hidden = q.length < 2 || (!isYt && !state?.external); // YouTube links always work; general search is the host's secret
+  $('songs').closest('section').hidden = false;
+  $('folder').after($('go'));
+  $('go').className = '';
+  $('go').hidden = q.length < 2 || !state?.external;
   // The host's music folder, searched as they type.
   clearTimeout(filesTimer);
-  if (isYt || q.length < 2 || !state?.folder) return showFiles(null);
+  if (q.length < 2 || !state?.folder) return showFiles(null);
   filesTimer = setTimeout(() => party.send({ type: 'files', q }), 250);
 }
 let filesTimer;
@@ -1023,12 +1020,11 @@ $('toTop').onclick = () => {
 $('search').onsubmit = (e) => {
   e.preventDefault();
   const q = $('q').value.trim();
-  if (q.length < 2) return say('Type a song, artist, or YouTube link first.');
-  const isYt = YT_URL.test(q);
-  if (!isYt && !state?.external) return;
+  if (q.length < 2) return say('Type a song or artist first.');
+  if (!state?.external) return;
   if (!party.send({ type: 'search', q })) return offline();
   asked = q;
-  say(isYt ? 'Looking up YouTube link…' : 'Looking for official audio. This takes about 10 seconds.', true);
+  say('Looking for official audio. This takes about 10 seconds.', true);
   $('found').hidden = true;
   $('go').disabled = true;
   $('go').textContent = 'Searching…';

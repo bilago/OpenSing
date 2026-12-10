@@ -632,79 +632,28 @@ def _read_local_bg_meta(path):
 
 
 def next_bg_track(playlist_url, nonce="", shuffle=True):
-    """Return (Path, title, artist) for the next audio track from a YouTube playlist or local folder."""
+    """Return (Path, title, artist) for the next audio track from a local folder."""
     folder = Path(playlist_url).expanduser()
-    if folder.is_dir():
-        with _bg_lock:
-            if nonce and (playlist_url, nonce) in _bg_state["tracks"]:
-                return _bg_state["tracks"][(playlist_url, nonce)]
-            if _bg_state["url"] != playlist_url or not _bg_state["ids"] or _bg_state.get("shuffle") != shuffle:
-                files = sorted(
-                    (p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in BG_AUDIO_EXTS),
-                    key=lambda p: str(p).lower(),
-                )
-                if not files:
-                    return None
-                if shuffle:
-                    random.shuffle(files)
-                _bg_state.update(url=playlist_url, ids=[str(p) for p in files], index=0, shuffle=shuffle, tracks={})
-            path = Path(_bg_state["ids"][_bg_state["index"] % len(_bg_state["ids"])])
-            _bg_state["index"] += 1
-        title, artist = _read_local_bg_meta(path)
-        result = (path, title, artist)
-        if nonce:
-            with _bg_lock:
-                _bg_state["tracks"][(playlist_url, nonce)] = result
-                if len(_bg_state["tracks"]) > 20:
-                    _bg_state["tracks"].pop(next(iter(_bg_state["tracks"])))
-        return result
-
-    import yt_dlp
-
+    if not folder.is_dir():
+        return None
     with _bg_lock:
         if nonce and (playlist_url, nonce) in _bg_state["tracks"]:
             return _bg_state["tracks"][(playlist_url, nonce)]
         if _bg_state["url"] != playlist_url or not _bg_state["ids"] or _bg_state.get("shuffle") != shuffle:
-            opts = {"quiet": True, "no_warnings": True, "extract_flat": "in_playlist", "noplaylist": False, "playlistend": 50, "skip_download": True}
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(playlist_url, download=False) or {}
-            entries = info.get("entries") or ([info] if info.get("id") else [])
-            ids = [str(e["id"]) for e in entries if e and e.get("id") and make.VIDEO_ID.fullmatch(str(e["id"]))]
-            if not ids:
+            files = sorted(
+                (p for p in folder.rglob("*") if p.is_file() and p.suffix.lower() in BG_AUDIO_EXTS),
+                key=lambda p: str(p).lower(),
+            )
+            if not files:
                 return None
             if shuffle:
-                random.shuffle(ids)
-            _bg_state.update(url=playlist_url, ids=ids, index=0, shuffle=shuffle, tracks={})
-        vid = _bg_state["ids"][_bg_state["index"] % len(_bg_state["ids"])]
+                random.shuffle(files)
+            _bg_state.update(url=playlist_url, ids=[str(p) for p in files], index=0, shuffle=shuffle, tracks={})
+        path = Path(_bg_state["ids"][_bg_state["index"] % len(_bg_state["ids"])])
         _bg_state["index"] += 1
-
-    bg_dir = make.WORK / "bg"
-    bg_dir.mkdir(parents=True, exist_ok=True)
-    meta_file = bg_dir / f"{vid}.json"
-    existing = next((p for p in bg_dir.glob(f"{vid}.*") if p.is_file() and p.suffix.lower() != ".json" and not p.name.endswith(".part")), None)
-    meta = {}
-    if meta_file.is_file():
-        try:
-            meta = json.loads(meta_file.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            meta = {}
-    if not existing or not meta.get("title"):
-        opts = {
-            "quiet": True,
-            "no_warnings": True,
-            "noplaylist": True,
-            "format": "bestaudio[ext=m4a]/bestaudio/best",
-            "outtmpl": str(bg_dir / "%(id)s.%(ext)s"),
-        }
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(f"https://www.youtube.com/watch?v={vid}", download=not existing) or {}
-        t, a = clean_yt_meta(info, vid)
-        meta = {"title": t, "artist": a}
-        meta_file.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-        if not existing:
-            existing = next((p for p in bg_dir.glob(f"{vid}.*") if p.is_file() and p.suffix.lower() != ".json" and not p.name.endswith(".part")), None)
-    result = existing and (existing, meta.get("title", ""), meta.get("artist", ""))
-    if result and nonce:
+    title, artist = _read_local_bg_meta(path)
+    result = (path, title, artist)
+    if nonce:
         with _bg_lock:
             _bg_state["tracks"][(playlist_url, nonce)] = result
             if len(_bg_state["tracks"]) > 20:

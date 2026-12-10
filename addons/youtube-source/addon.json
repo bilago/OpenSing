@@ -1,8 +1,0 @@
-{
-  "name": "youtube-source",
-  "title": "YouTube links",
-  "description": "Submit YouTube links or search YouTube for karaoke songs.",
-  "version": "1.0.0",
-  "api": 1,
-  "needs": ["yt-dlp"]
-}

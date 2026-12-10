@@ -82,28 +82,6 @@
       }
     },
     {
-      "name": "tremolo",
-      "title": "Tremolo",
-      "description": "A voice effect: the voice wobbles in loudness. It adds a slider to every microphone, a preset, and a setting for how fast.",
-      "version": "1.0.1",
-      "path": "addons/tremolo",
-      "files": {
-        "addon.json": "cf4c631ce36dfda303883e9c1e942b77192d667be35ede4912fe948e9ee7fb7c",
-        "addon.py": "6fa030666bf12769c82ef4fcb84a398825f0b67b29561e0d6ce40f8960fcef3d"
-      }
-    },
-    {
-      "name": "youtube-source",
-      "title": "YouTube links",
-      "description": "Submit YouTube links or search YouTube for karaoke songs.",
-      "version": "1.0.0",
-      "path": "addons/youtube-source",
-      "files": {
-        "addon.json": "363fc413bf15de76cfd2a977f9ca435d0151896bdaeeb8ba398e4a21d6b5e2e4",
-        "addon.py": "038f28abb964f8a3374c6fb0dc299a8431da7f86818edb5ed284dcee70d68478"
-      }
-    },
-    {
       "name": "song-history",
       "title": "Song history",
       "description": "Remembers each singer's recently sung songs (with a host switch, time limit, and clear button) and lets guests view theirs.",
@@ -115,6 +93,17 @@
       }
     },
     {
+      "name": "tremolo",
+      "title": "Tremolo",
+      "description": "A voice effect: the voice wobbles in loudness. It adds a slider to every microphone, a preset, and a setting for how fast.",
+      "version": "1.0.1",
+      "path": "addons/tremolo",
+      "files": {
+        "addon.json": "cf4c631ce36dfda303883e9c1e942b77192d667be35ede4912fe948e9ee7fb7c",
+        "addon.py": "6fa030666bf12769c82ef4fcb84a398825f0b67b29561e0d6ce40f8960fcef3d"
+      }
+    },
+    {
       "name": "tv-brand",
       "title": "TV brand",
       "description": "Replaces the OpenSing logo on the TV screen with your own custom brand or party name.",
@@ -123,17 +112,6 @@
       "files": {
         "addon.json": "f2823757a040355d5978993140caf88fa9886ac1b004b1afa886ae1f70ef5ec2",
         "addon.py": "ab31fa93563e65e4e476c461eee3921d3324e53f69e2594c61234945f14e805c"
-      }
-    },
-    {
-      "name": "banana-welcome",
-      "title": "Banana welcome",
-      "description": "A banana on the TV for every new singer, and a count of the songs waiting in the bunch.",
-      "version": "1.0.0",
-      "path": "addons/banana-welcome",
-      "files": {
-        "addon.json": "261cc0ec3659f82092cbb1fdea29d10f89b00ff887acab08ee306a904ffc9549",
-        "addon.py": "5b6a39a438003090d9b1c8e2fa36f6e84dc8f2978230ac4fa69fe5f8446d4b25"
       }
     }
   ]
